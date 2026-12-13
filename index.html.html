@@ -1,0 +1,2565 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Clima</title>
+
+  <!-- Apple PWA Meta Tags (Tela Cheia iOS Camuflada) -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Clima" />
+  <meta name="theme-color" content="#09090B" />
+
+  <!-- Ícones dinâmicos preenchidos via Canvas no carregamento -->
+  <link id="dynamic-apple-icon" rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link id="dynamic-favicon" rel="icon" type="image/png" href="apple-touch-icon.png" />
+
+  <!-- Tailwind CSS & Chart.js -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <!-- Fontes -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            oled: '#09090B',
+            card: '#121216',
+            cardHover: '#1A1A22',
+            borderDark: '#27272A',
+            btc: '#F7931A',
+            emerald: '#10B981',
+            purpleAccent: '#A855F7',
+            danger: '#EF4444'
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+    }
+    html, body {
+      background-color: #09090B;
+      color: #F8FAFC;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .pt-safe { padding-top: max(12px, var(--sat)); }
+    .pb-safe { padding-bottom: max(12px, var(--sab)); }
+    .mb-safe-nav { padding-bottom: calc(96px + var(--sab)); }
+    .fab-pos { bottom: calc(78px + var(--sab)); }
+
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .animate-spin-fast { animation: spin 0.75s linear infinite; }
+
+    .privacy-blur-active #app-shell {
+      filter: blur(24px);
+      pointer-events: none;
+      user-select: none;
+    }
+    .weather-sky {
+      background: linear-gradient(180deg, #1E5799 0%, #2989D8 45%, #1E3A5F 100%);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    @media print {
+      body { background: #FFFFFF !important; color: #000000 !important; }
+      .no-print { display: none !important; }
+      #print-letter-area {
+        display: block !important;
+        position: static !important;
+        background: #FFFFFF !important;
+        color: #000000 !important;
+        padding: 24px !important;
+        font-family: Georgia, serif !important;
+        white-space: pre-wrap !important;
+      }
+    }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-btc selection:text-black">
+
+  <!-- Área exclusiva para impressão da Carta de Herança -->
+  <div id="print-letter-area" class="hidden"></div>
+
+  <!-- ==================== 1. AUTO-BLUR CURTAIN ==================== -->
+  <div id="blur-curtain" onclick="dismissBlurCurtain()" class="fixed inset-0 z-[90] hidden bg-black/85 backdrop-blur-xl flex flex-col items-center justify-center p-6 text-center cursor-pointer no-print">
+    <div class="w-16 h-16 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-3xl mb-4">⛅</div>
+    <h2 class="text-lg font-bold text-white">Sessão Protegida</h2>
+    <p class="text-xs text-zinc-400 mt-1">Toque para retornar</p>
+  </div>
+
+  <!-- ==================== 2. TELA DE CLIMA CAMUFLADA ==================== -->
+  <div id="weather-screen" class="fixed inset-0 z-[95] hidden weather-sky text-white overflow-y-auto pt-safe pb-safe no-print">
+    <div class="max-w-md mx-auto px-5 py-6 flex flex-col min-h-full">
+      <div class="text-center mt-4">
+        <p class="text-xs uppercase tracking-widest text-sky-100/80 font-semibold">Minha Localização</p>
+        <h1 class="text-2xl font-bold mt-0.5">São Paulo</h1>
+        <!-- Gatilho secreto: tocar 3x ou segurar 1s -->
+        <div id="weather-secret-trigger" class="inline-block my-2 select-none cursor-pointer active:opacity-80">
+          <span class="text-7xl font-light tracking-tighter">24°</span>
+        </div>
+        <p class="text-base font-medium text-sky-50">Parcialmente Nublado</p>
+        <p class="text-xs text-sky-100/90 mt-1 font-medium">Máx.: 27° &nbsp; Mín.: 18°</p>
+      </div>
+
+      <!-- Previsão por Hora -->
+      <div class="mt-7 bg-white/15 backdrop-blur-md rounded-3xl p-4 border border-white/15">
+        <p class="text-[11px] uppercase tracking-wider text-sky-100/80 font-semibold mb-3">Previsão por Hora</p>
+        <div class="grid grid-cols-6 gap-2 text-center text-xs">
+          <div class="flex flex-col items-center gap-1.5"><span class="text-sky-100">Agora</span><span class="text-lg">⛅</span><span class="font-bold">24°</span></div>
+          <div class="flex flex-col items-center gap-1.5"><span class="text-sky-100">14h</span><span class="text-lg">☀️</span><span class="font-bold">26°</span></div>
+          <div class="flex flex-col items-center gap-1.5"><span class="text-sky-100">15h</span><span class="text-lg">☀️</span><span class="font-bold">27°</span></div>
+          <div class="flex flex-col items-center gap-1.5"><span class="text-sky-100">16h</span><span class="text-lg">⛅</span><span class="font-bold">25°</span></div>
+          <div class="flex flex-col items-center gap-1.5"><span class="text-sky-100">17h</span><span class="text-lg">☁️</span><span class="font-bold">23°</span></div>
+          <div class="flex flex-col items-center gap-1.5"><span class="text-sky-100">18h</span><span class="text-lg">🌙</span><span class="font-bold">20°</span></div>
+        </div>
+      </div>
+
+      <!-- Próximos 5 Dias -->
+      <div class="mt-4 bg-white/15 backdrop-blur-md rounded-3xl p-4 border border-white/15 space-y-3">
+        <p class="text-[11px] uppercase tracking-wider text-sky-100/80 font-semibold">Próximos 5 Dias</p>
+        <div class="space-y-2.5 text-sm">
+          <div class="flex items-center justify-between"><span class="w-16 font-medium">Hoje</span><span>⛅</span><span class="text-sky-100/70">18°</span><div class="w-20 h-1.5 rounded-full bg-white/20 overflow-hidden"><div class="h-full w-3/4 bg-amber-300 rounded-full"></div></div><span class="font-bold">27°</span></div>
+          <div class="flex items-center justify-between"><span class="w-16 font-medium">Dom</span><span>☀️</span><span class="text-sky-100/70">19°</span><div class="w-20 h-1.5 rounded-full bg-white/20 overflow-hidden"><div class="h-full w-4/5 bg-amber-300 rounded-full"></div></div><span class="font-bold">29°</span></div>
+          <div class="flex items-center justify-between"><span class="w-16 font-medium">Seg</span><span>🌦️</span><span class="text-sky-100/70">17°</span><div class="w-20 h-1.5 rounded-full bg-white/20 overflow-hidden"><div class="h-full w-1/2 bg-sky-300 rounded-full"></div></div><span class="font-bold">23°</span></div>
+          <div class="flex items-center justify-between"><span class="w-16 font-medium">Ter</span><span>⛅</span><span class="text-sky-100/70">18°</span><div class="w-20 h-1.5 rounded-full bg-white/20 overflow-hidden"><div class="h-full w-2/3 bg-amber-300 rounded-full"></div></div><span class="font-bold">25°</span></div>
+          <div class="flex items-center justify-between"><span class="w-16 font-medium">Qua</span><span>☀️</span><span class="text-sky-100/70">20°</span><div class="w-20 h-1.5 rounded-full bg-white/20 overflow-hidden"><div class="h-full w-5/6 bg-amber-400 rounded-full"></div></div><span class="font-bold">30°</span></div>
+        </div>
+      </div>
+
+      <div class="mt-4 grid grid-cols-2 gap-3 text-xs">
+        <div class="bg-white/15 backdrop-blur-md rounded-2xl p-3.5 border border-white/15">
+          <span class="text-sky-100/70 uppercase text-[10px] font-semibold">Umidade</span>
+          <div class="text-xl font-bold mt-1">58%</div>
+          <span class="text-[11px] text-sky-100/80">Ponto de orvalho: 15°</span>
+        </div>
+        <div class="bg-white/15 backdrop-blur-md rounded-2xl p-3.5 border border-white/15">
+          <span class="text-sky-100/70 uppercase text-[10px] font-semibold">Índice UV</span>
+          <div class="text-xl font-bold mt-1">6 Alto</div>
+          <span class="text-[11px] text-sky-100/80">Use proteção solar</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 3. PIN DE 6 DÍGITOS (REAL + ISCA) ==================== -->
+  <div id="pin-screen" class="fixed inset-0 z-[100] hidden bg-[#09090B] flex flex-col items-center justify-center p-6 pt-safe pb-safe no-print">
+    <div class="w-full max-w-xs flex flex-col items-center">
+      <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white text-3xl flex items-center justify-center shadow-lg mb-4">⛅</div>
+      <h2 id="pin-title" class="text-lg font-extrabold text-white text-center">Digite seu PIN</h2>
+      <p id="pin-subtitle" class="text-xs text-zinc-400 mt-1 text-center min-h-[32px]">Insira seu código de 6 dígitos</p>
+
+      <div id="pin-setup-tip" class="hidden mt-2 mb-3 bg-sky-500/10 border border-sky-500/30 rounded-xl p-2.5 text-[11px] text-sky-200 text-center">
+        💡 <strong>Modo Clima Camuflado:</strong> Na tela do tempo, toque <strong>3x em "24°"</strong> (ou segure 1s) para abrir este teclado.
+      </div>
+
+      <div class="flex gap-3.5 my-6" id="pin-dots">
+        <div class="w-3.5 h-3.5 rounded-full border-2 border-zinc-600 transition-all"></div>
+        <div class="w-3.5 h-3.5 rounded-full border-2 border-zinc-600 transition-all"></div>
+        <div class="w-3.5 h-3.5 rounded-full border-2 border-zinc-600 transition-all"></div>
+        <div class="w-3.5 h-3.5 rounded-full border-2 border-zinc-600 transition-all"></div>
+        <div class="w-3.5 h-3.5 rounded-full border-2 border-zinc-600 transition-all"></div>
+        <div class="w-3.5 h-3.5 rounded-full border-2 border-zinc-600 transition-all"></div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3.5 w-full max-w-[260px]">
+        <button onclick="pinKey('1')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">1</button>
+        <button onclick="pinKey('2')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">2</button>
+        <button onclick="pinKey('3')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">3</button>
+        <button onclick="pinKey('4')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">4</button>
+        <button onclick="pinKey('5')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">5</button>
+        <button onclick="pinKey('6')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">6</button>
+        <button onclick="pinKey('7')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">7</button>
+        <button onclick="pinKey('8')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">8</button>
+        <button onclick="pinKey('9')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">9</button>
+        <button id="pin-left-btn" onclick="pinLeftAction()" class="h-16 rounded-full bg-transparent text-xs font-semibold text-zinc-400 active:text-white">Cancelar</button>
+        <button onclick="pinKey('0')" class="h-16 rounded-full bg-card active:bg-zinc-700 border border-borderDark text-2xl font-semibold text-white transition">0</button>
+        <button onclick="pinBackspace()" class="h-16 rounded-full bg-transparent text-xl font-bold text-zinc-400 active:text-white">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-20 left-4 right-4 z-[85] flex flex-col items-center gap-2 pointer-events-none no-print"></div>
+
+  <!-- ==================== 4. APP PRINCIPAL ==================== -->
+  <div id="app-shell" class="min-h-screen flex flex-col max-w-md mx-auto relative bg-oled no-print">
+
+    <!-- CABEÇALHO COMPACTO iOS -->
+    <header class="sticky top-0 z-30 bg-[#09090B]/92 backdrop-blur-xl border-b border-borderDark/80 pt-safe px-3.5 pb-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <!-- Cotação Ao Vivo (clicável para edição manual offline) -->
+        <div class="flex items-center gap-2 bg-card border border-borderDark rounded-2xl px-2.5 py-1.5 min-w-0 flex-1">
+          <button onclick="openPriceModal()" class="w-7 h-7 rounded-xl bg-btc/15 text-btc flex items-center justify-center font-black text-sm shrink-0" title="Editar cotação manual">₿</button>
+          <div onclick="openPriceModal()" class="min-w-0 flex-1 leading-tight cursor-pointer">
+            <div class="flex items-center gap-1.5">
+              <span id="hdr-usd" class="font-mono text-xs font-bold text-white truncate">$ --</span>
+              <span id="hdr-chg" class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald/15 text-emerald">+0.0%</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span id="hdr-brl" class="font-mono text-[11px] font-semibold text-btc truncate">R$ --</span>
+              <span id="hdr-live-dot" class="w-1.5 h-1.5 rounded-full bg-emerald shrink-0"></span>
+              <span id="hdr-time" class="font-mono text-[9px] text-zinc-500">--:--</span>
+            </div>
+          </div>
+          <button onclick="refreshMarketData(true)" aria-label="Atualizar" class="p-1.5 rounded-xl bg-zinc-900 active:scale-90 text-zinc-300 hover:text-btc transition shrink-0">
+            <svg id="hdr-refresh-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Olho (Mascarar •••••) & Camuflar (Clima) -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button onclick="toggleDiscrete()" id="btn-eye" class="w-9 h-9 rounded-xl bg-card border border-borderDark flex items-center justify-center text-sm active:scale-95 transition" title="Mascarar saldos">👁️</button>
+          <button onclick="engageCamouflage()" class="h-9 px-2.5 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px] font-bold flex items-center gap-1 active:scale-95 transition" title="Voltar para Clima">
+            <span>☁️</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTEÚDO DAS 5 ABAS -->
+    <main class="flex-1 px-3.5 pt-3.5 mb-safe-nav space-y-4">
+
+      <!-- ==================== ABA 1: RESUMO ==================== -->
+      <section id="tab-resumo" class="tab-view space-y-3.5">
+        <div class="flex items-center justify-between">
+          <div class="inline-flex bg-card border border-borderDark rounded-xl p-0.5">
+            <button onclick="setPrivacyFilter('ALL')" id="flt-all" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-btc text-black">Total</button>
+            <button onclick="setPrivacyFilter('Non-KYC')" id="flt-nonkyc" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-zinc-400">🥷 Só Não-KYC</button>
+          </div>
+          <button id="btn-clear-sample" onclick="clearSampleData()" class="hidden text-[10px] font-semibold px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">Limpar exemplo ✕</button>
+        </div>
+
+        <!-- Hero Card -->
+        <div class="bg-gradient-to-br from-[#16161C] via-[#121216] to-[#1D150B] border border-borderDark rounded-3xl p-5 shadow-xl">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Saldo Acumulado</span>
+            <span id="hero-pnl-badge" class="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-emerald/15 text-emerald">+0.0%</span>
+          </div>
+          <div class="mt-2">
+            <div id="hero-btc" class="font-mono text-3xl font-extrabold text-white tracking-tight sensitive">0.00000000 BTC</div>
+            <div id="hero-sats" class="font-mono text-sm font-bold text-btc mt-0.5 sensitive">0 sats</div>
+          </div>
+          <div class="grid grid-cols-2 gap-3 mt-4 pt-3.5 border-t border-borderDark/80">
+            <div>
+              <span class="text-[10px] text-zinc-400 uppercase block">Valor Atual</span>
+              <span id="hero-brl" class="font-mono text-sm font-bold text-white sensitive block">R$ 0,00</span>
+              <span id="hero-usd" class="font-mono text-[11px] text-zinc-400 sensitive block">$ 0.00</span>
+            </div>
+            <div class="text-right">
+              <span class="text-[10px] text-zinc-400 uppercase block">Preço Médio DCA</span>
+              <span id="hero-avg-brl" class="font-mono text-sm font-bold text-zinc-200 sensitive block">R$ 0</span>
+              <span id="hero-pnl-brl" class="font-mono text-[11px] font-semibold text-emerald sensitive block">+R$ 0,00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Streak & Zona de Desconto -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-card border border-borderDark rounded-2xl p-3.5">
+            <span class="text-[10px] text-zinc-400 uppercase font-semibold block">🔥 Streak DCA</span>
+            <div id="dash-streak" class="font-mono text-lg font-extrabold text-white mt-0.5">0 meses</div>
+            <span id="dash-last-buy" class="text-[10px] text-zinc-500">Último: —</span>
+          </div>
+          <div class="bg-card border border-borderDark rounded-2xl p-3.5">
+            <span class="text-[10px] text-zinc-400 uppercase font-semibold block">🎯 Zona de Preço</span>
+            <div id="dash-discount" class="text-xs font-bold text-emerald mt-1 leading-snug">Calculando...</div>
+          </div>
+        </div>
+
+        <!-- Gráfico Interativo (3 Modos) -->
+        <div class="bg-card border border-borderDark rounded-3xl p-4">
+          <div class="flex flex-col gap-2 mb-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white">Evolução da Carteira</h3>
+              <div class="flex bg-oled p-0.5 rounded-xl border border-borderDark">
+                <button onclick="setDashChartMode('brl')" id="dcm-brl" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-btc text-black">R$</button>
+                <button onclick="setDashChartMode('sats')" id="dcm-sats" class="px-2 py-1 rounded-lg text-[10px] font-bold text-zinc-400">Sats</button>
+                <button onclick="setDashChartMode('pm')" id="dcm-pm" class="px-2 py-1 rounded-lg text-[10px] font-bold text-zinc-400">PM vs Spot</button>
+              </div>
+            </div>
+          </div>
+          <div class="h-52 w-full"><canvas id="dashChart"></canvas></div>
+        </div>
+
+        <!-- Mini-Calculadora "E se eu aportar hoje?" -->
+        <div class="bg-card border border-btc/30 rounded-3xl p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">⚡ E se eu aportar hoje?</h3>
+            <p class="text-[11px] text-zinc-400">Veja o impacto no preço médio e na próxima meta.</p>
+          </div>
+          <div class="flex gap-2">
+            <input type="number" id="whatif-brl" value="1000" min="10" step="50" oninput="runWhatIf()" class="flex-1 bg-oled border border-borderDark focus:border-btc rounded-xl px-3.5 py-2 font-mono text-sm text-white outline-none" />
+            <button onclick="openQuickAporteWithValue()" class="px-4 py-2 rounded-xl bg-btc text-black font-bold text-xs shrink-0 active:scale-95">Lançar</button>
+          </div>
+          <div id="whatif-result" class="grid grid-cols-2 gap-2 text-xs"></div>
+        </div>
+      </section>
+
+      <!-- ==================== ABA 2: TERMÔMETRO DO BITCOIN ==================== -->
+      <section id="tab-termometro" class="tab-view hidden space-y-4">
+        <div class="text-center pt-1">
+          <h2 class="text-xl font-extrabold text-white tracking-tight">Termômetro do Bitcoin</h2>
+          <p class="text-xs text-zinc-400 mt-0.5">Indicadores on-chain e de mercado em tempo real</p>
+          <div class="mt-3 flex flex-col items-center">
+            <div class="flex items-center gap-2">
+              <span id="thermo-usd" class="font-mono text-2xl font-extrabold text-white">$ --</span>
+              <span id="thermo-chg" class="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-emerald/15 text-emerald">+0.00%</span>
+            </div>
+            <span id="thermo-brl" class="font-mono text-sm font-semibold text-btc mt-0.5">R$ --</span>
+          </div>
+          <button onclick="refreshMarketData(true)" class="mt-2.5 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-card active:scale-95 border border-borderDark text-xs font-bold text-white">
+            <span>⟳</span> Atualizar Agora
+          </button>
+        </div>
+
+        <!-- Banner de Sinal + Botão ? -->
+        <div class="flex items-stretch gap-2">
+          <div id="thermo-banner" class="flex-1 rounded-2xl p-4 border-2 border-emerald/60 bg-emerald/10 text-center transition-all">
+            <div id="thermo-banner-title" class="font-mono text-sm font-extrabold text-emerald uppercase">SINAL: CARREGANDO...</div>
+            <p id="thermo-banner-sub" class="text-[11px] text-emerald/80 mt-1">Calculando percentil histórico...</p>
+          </div>
+          <button onclick="openModal('modal-thermo-help')" class="w-11 rounded-2xl bg-card border border-borderDark text-zinc-300 font-bold text-base flex items-center justify-center shrink-0 active:scale-95" title="Entenda o Score">?</button>
+        </div>
+
+        <!-- 8 Cards Interativos -->
+        <div>
+          <div class="flex items-center justify-between mb-2 px-1">
+            <span class="text-[10px] font-semibold text-zinc-400 uppercase">Toque para ativar/desativar</span>
+            <span id="thermo-active-count" class="text-[10px] font-mono text-purpleAccent font-bold">8/8 ativos</span>
+          </div>
+          <div id="thermo-grid" class="grid grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <!-- Gráfico Histórico Score x Preço BTC -->
+        <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">Histórico do Score x Preço do Bitcoin</h3>
+            <p class="text-[11px] text-zinc-400 mt-0.5">Eixo esquerdo: Score (+2 a -2) • Eixo direito: Preço BTC (log)</p>
+          </div>
+          <div class="flex gap-1.5">
+            <button onclick="setThermoRange('1A')" data-range="1A" class="tr-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-oled border border-borderDark text-zinc-400">1A</button>
+            <button onclick="setThermoRange('2A')" data-range="2A" class="tr-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-oled border border-borderDark text-zinc-400">2A</button>
+            <button onclick="setThermoRange('4A')" data-range="4A" class="tr-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-oled border border-borderDark text-zinc-400">4A</button>
+            <button onclick="setThermoRange('8A')" data-range="8A" class="tr-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-oled border border-borderDark text-zinc-400">8A</button>
+            <button onclick="setThermoRange('MAX')" data-range="MAX" class="tr-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-purpleAccent/20 border border-purpleAccent text-purpleAccent">MAX</button>
+          </div>
+          <div class="h-64 w-full"><canvas id="thermoChart"></canvas></div>
+          <div class="flex justify-between text-[10px] text-zinc-500 pt-1 border-t border-borderDark">
+            <span>Atualização automática: 5 min</span>
+            <span id="thermo-time" class="font-mono">Última: --:--:--</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ABA 3: APORTES, METAS, CONVERTER & SIMULADOR ==================== -->
+      <section id="tab-aportes" class="tab-view hidden space-y-4">
+        <div class="grid grid-cols-4 gap-1 bg-card border border-borderDark p-1 rounded-2xl">
+          <button onclick="switchAportesSub('lista')" data-asub3="lista" class="asub3-btn py-1.5 rounded-xl text-[10px] font-bold bg-btc text-black">Aportes</button>
+          <button onclick="switchAportesSub('metas')" data-asub3="metas" class="asub3-btn py-1.5 rounded-xl text-[10px] font-bold text-zinc-400">Metas</button>
+          <button onclick="switchAportesSub('converter')" data-asub3="converter" class="asub3-btn py-1.5 rounded-xl text-[10px] font-bold text-zinc-400">SAT Conv</button>
+          <button onclick="switchAportesSub('simulador')" data-asub3="simulador" class="asub3-btn py-1.5 rounded-xl text-[10px] font-bold text-zinc-400">Sim. DCA</button>
+        </div>
+
+        <!-- SUB 3.1: APORTES & ROTAS -->
+        <div id="asub3-lista" class="asub3-view space-y-3.5">
+          <div class="bg-card border border-borderDark rounded-3xl p-4">
+            <h3 class="text-sm font-bold text-white mb-0.5">⚖️ Comparador de Custo por Rota</h3>
+            <p class="text-[11px] text-zinc-400 mb-3">Sats líquidos entregues por R$ 1,00 gasto</p>
+            <div id="route-comparator-list" class="space-y-2"></div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="downloadICS()" class="bg-card active:scale-95 border border-borderDark rounded-2xl py-2.5 text-center">
+              <span class="text-base block">📅</span>
+              <span class="text-[10px] font-semibold text-zinc-300">Lembrete .ics</span>
+            </button>
+            <button onclick="exportCSV()" class="bg-card active:scale-95 border border-borderDark rounded-2xl py-2.5 text-center">
+              <span class="text-base block">📤</span>
+              <span class="text-[10px] font-semibold text-zinc-300">Exportar CSV</span>
+            </button>
+            <label class="bg-card active:scale-95 border border-borderDark rounded-2xl py-2.5 text-center cursor-pointer">
+              <input type="file" accept=".csv,.txt" onchange="importCSV(event)" class="hidden" />
+              <span class="text-base block">📥</span>
+              <span class="text-[10px] font-semibold text-zinc-300">Importar CSV</span>
+            </label>
+          </div>
+
+          <div id="aportes-list" class="space-y-2.5"></div>
+        </div>
+
+        <!-- SUB 3.2: METAS PARABÓLICAS -->
+        <div id="asub3-metas" class="asub3-view hidden space-y-3.5">
+          <div class="flex items-center justify-between px-1">
+            <h3 class="text-sm font-bold text-white">🎯 Metas Parabólicas</h3>
+            <button onclick="openModal('modal-goal')" class="text-xs font-bold text-btc">+ Nova Meta</button>
+          </div>
+          <div id="goals-list" class="space-y-3"></div>
+        </div>
+
+        <!-- SUB 3.3: SAT CONVERTER -->
+        <div id="asub3-converter" class="asub3-view hidden space-y-4">
+          <div class="grid grid-cols-3 gap-2">
+            <div class="bg-card border border-borderDark rounded-2xl p-2.5">
+              <span class="text-[9px] text-zinc-400 uppercase block">BTC/BRL</span>
+              <span id="conv-card-brl" class="font-mono text-xs font-extrabold text-white block mt-0.5 truncate">R$ --</span>
+            </div>
+            <div class="bg-card border border-borderDark rounded-2xl p-2.5">
+              <span class="text-[9px] text-zinc-400 uppercase block">BTC/USD</span>
+              <span id="conv-card-usd" class="font-mono text-xs font-extrabold text-white block mt-0.5 truncate">$ --</span>
+            </div>
+            <div class="bg-card border border-borderDark rounded-2xl p-2.5">
+              <span class="text-[9px] text-zinc-400 uppercase block">MARKET CAP</span>
+              <span id="conv-card-mcap" class="font-mono text-xs font-extrabold text-white block mt-0.5 truncate">$ --</span>
+            </div>
+          </div>
+
+          <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3">
+            <h3 class="text-sm font-bold text-white">⚡ SAT Converter (4 Vias)</h3>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300 mb-1 block">⚡ Satoshis</label>
+              <input type="number" id="conv-sats" inputmode="numeric" placeholder="0" oninput="convertFrom('sats')" class="w-full bg-oled border border-borderDark focus:border-btc rounded-2xl px-4 py-2.5 font-mono text-lg font-bold text-white outline-none" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300 mb-1 block"><span class="text-btc">₿</span> Bitcoin</label>
+              <input type="number" id="conv-btc" step="0.00000001" inputmode="decimal" placeholder="0.00000000" oninput="convertFrom('btc')" class="w-full bg-oled border border-borderDark focus:border-btc rounded-2xl px-4 py-2.5 font-mono text-lg font-bold text-white outline-none" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300 mb-1 block"><span class="text-btc">R$</span> Reais (BRL)</label>
+              <input type="number" id="conv-brl" step="0.01" inputmode="decimal" placeholder="0.00" oninput="convertFrom('brl')" class="w-full bg-oled border border-borderDark focus:border-btc rounded-2xl px-4 py-2.5 font-mono text-lg font-bold text-white outline-none" />
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-zinc-300 mb-1 block"><span class="text-btc">$</span> Dólares (USD)</label>
+              <input type="number" id="conv-usd" step="0.01" inputmode="decimal" placeholder="0.00" oninput="convertFrom('usd')" class="w-full bg-oled border border-borderDark focus:border-btc rounded-2xl px-4 py-2.5 font-mono text-lg font-bold text-white outline-none" />
+            </div>
+          </div>
+
+          <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3">
+            <h3 class="text-sm font-bold text-white">Poder de Compra em Sats</h3>
+            <div id="purchasing-power-list" class="divide-y divide-borderDark/70"></div>
+            <form onsubmit="addPPItem(event)" class="flex gap-2 pt-2">
+              <input type="text" id="pp-name" required placeholder="Item (ex: Pizza)" class="flex-1 bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none" />
+              <input type="number" id="pp-brl" step="0.01" min="0.5" required placeholder="R$" class="w-24 bg-oled border border-borderDark rounded-xl px-3 py-2 font-mono text-xs text-white outline-none" />
+              <button type="submit" class="px-3.5 py-2 rounded-xl bg-btc text-black font-extrabold text-xs">+</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- SUB 3.4: SIMULADOR DCA HISTÓRICO -->
+        <div id="asub3-simulador" class="asub3-view hidden space-y-4">
+          <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3.5">
+            <div>
+              <h3 class="text-base font-extrabold text-white">Simulador <span class="text-btc">DCA</span> Histórico</h3>
+              <p class="text-[11px] text-zinc-400">Se eu tivesse investido um valor fixo por mês desde [data], quanto teria hoje?</p>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 bg-oled p-1 rounded-xl border border-borderDark">
+              <button type="button" onclick="setDcaSimCurr('BRL')" id="dsim-brl" class="py-1.5 rounded-lg text-xs font-bold bg-btc text-black">BRL (R$)</button>
+              <button type="button" onclick="setDcaSimCurr('USD')" id="dsim-usd" class="py-1.5 rounded-lg text-xs font-bold text-zinc-400">USD ($)</button>
+            </div>
+            <div>
+              <label class="text-[10px] uppercase text-zinc-400 font-semibold block mb-1">Aporte Mensal</label>
+              <input type="number" id="dsim-amount" value="1000" min="10" step="50" class="w-full bg-oled border border-borderDark rounded-xl px-3.5 py-2 font-mono text-sm font-bold text-white outline-none" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="dsim-month" class="bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none">
+                <option value="01">Janeiro</option><option value="02">Fevereiro</option><option value="03">Março</option>
+                <option value="04">Abril</option><option value="05">Maio</option><option value="06">Junho</option>
+                <option value="07">Julho</option><option value="08">Agosto</option><option value="09">Setembro</option>
+                <option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option>
+              </select>
+              <select id="dsim-year" class="bg-oled border border-borderDark rounded-xl px-3 py-2 font-mono text-xs text-white outline-none">
+                <option value="2016">2016</option><option value="2017">2017</option><option value="2018">2018</option>
+                <option value="2019">2019</option><option value="2020">2020</option><option value="2021" selected>2021</option>
+                <option value="2022">2022</option><option value="2023">2023</option><option value="2024">2024</option>
+                <option value="2025">2025</option><option value="2026">2026</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="toggleDcaBench('SP500')" data-b="SP500" class="dbench-btn px-2.5 py-1 rounded-full text-[11px] font-bold border border-btc bg-btc/15 text-white">🟢 S&P 500</button>
+              <button type="button" onclick="toggleDcaBench('OURO')" data-b="OURO" class="dbench-btn px-2.5 py-1 rounded-full text-[11px] font-bold border border-borderDark bg-oled text-zinc-400">🟡 Ouro</button>
+              <button type="button" onclick="toggleDcaBench('QQQ')" data-b="QQQ" class="dbench-btn px-2.5 py-1 rounded-full text-[11px] font-bold border border-borderDark bg-oled text-zinc-400">🔵 QQQ</button>
+              <button type="button" onclick="toggleDcaBench('IBOV')" data-b="IBOV" class="dbench-btn px-2.5 py-1 rounded-full text-[11px] font-bold border border-borderDark bg-oled text-zinc-400">🟣 Ibovespa</button>
+              <button type="button" onclick="toggleDcaBench('POUP')" data-b="POUP" class="dbench-btn px-2.5 py-1 rounded-full text-[11px] font-bold border border-borderDark bg-oled text-zinc-400">⚪ Poupança</button>
+            </div>
+            <button onclick="runHistoricalDcaSim()" class="w-full py-3 rounded-2xl bg-btc active:scale-98 text-black font-extrabold text-sm">Simular →</button>
+          </div>
+
+          <div id="dsim-results" class="hidden space-y-3">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="bg-card border border-borderDark rounded-2xl p-3">
+                <span class="text-[10px] text-zinc-400 block">Total Investido</span>
+                <span id="dsim-out-inv" class="font-mono text-sm font-bold text-white">--</span>
+              </div>
+              <div class="bg-card border border-emerald/40 rounded-2xl p-3">
+                <span class="text-[10px] text-zinc-400 block">Valor Atual em BTC</span>
+                <span id="dsim-out-val" class="font-mono text-sm font-extrabold text-emerald">--</span>
+              </div>
+              <div class="bg-card border border-borderDark rounded-2xl p-3">
+                <span class="text-[10px] text-zinc-400 block">Retorno</span>
+                <span id="dsim-out-roi" class="font-mono text-sm font-extrabold text-btc">--</span>
+              </div>
+              <div class="bg-card border border-borderDark rounded-2xl p-3">
+                <span class="text-[10px] text-zinc-400 block">Sats Acumulados</span>
+                <span id="dsim-out-sats" class="font-mono text-xs font-bold text-white">--</span>
+              </div>
+            </div>
+            <div class="bg-card border border-borderDark rounded-3xl p-4">
+              <div class="h-56 w-full"><canvas id="dcaSimChart"></canvas></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ABA 4: ACADEMIA BITCOIN INTERATIVA ==================== -->
+      <section id="tab-academia" class="tab-view hidden space-y-4">
+        <div class="grid grid-cols-3 gap-1 bg-card border border-borderDark p-1 rounded-2xl">
+          <button onclick="switchAcadSub('tutoriais')" data-asub="tutoriais" class="asub-btn py-2 rounded-xl text-xs font-bold bg-btc text-black">🎓 Tutoriais</button>
+          <button onclick="switchAcadSub('dicionario')" data-asub="dicionario" class="asub-btn py-2 rounded-xl text-xs font-bold text-zinc-400">📖 Dicionário</button>
+          <button onclick="switchAcadSub('opsec')" data-asub="opsec" class="asub-btn py-2 rounded-xl text-xs font-bold text-zinc-400">🥷 OPSEC</button>
+        </div>
+
+        <!-- Progresso Global Academia -->
+        <div class="bg-card border border-borderDark rounded-2xl p-3.5">
+          <div class="flex justify-between text-xs font-bold mb-1.5">
+            <span class="text-white">Progresso na Academia</span>
+            <span id="acad-progress-pct" class="font-mono text-btc">0%</span>
+          </div>
+          <div class="w-full h-2 bg-oled rounded-full overflow-hidden border border-borderDark">
+            <div id="acad-progress-bar" class="h-full bg-btc rounded-full transition-all" style="width:0%"></div>
+          </div>
+        </div>
+
+        <!-- SUB 4.1: TUTORIAIS (4 MÓDULOS CLICÁVEIS) -->
+        <div id="asub-tutoriais" class="asub-view space-y-3">
+          <button onclick="openModuleCustodia()" class="w-full text-left bg-card active:scale-[0.99] border border-borderDark rounded-3xl p-4 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <span class="w-11 h-11 rounded-2xl bg-oled border border-borderDark flex items-center justify-center text-2xl">🔐</span>
+                <div>
+                  <h3 class="text-sm font-extrabold text-white">Auto-Custódia Bitcoin</h3>
+                  <span class="text-[10px] font-mono text-btc">8 wallets • 3 níveis • Quiz "Me guie"</span>
+                </div>
+              </div>
+              <span class="text-btc font-bold">→</span>
+            </div>
+            <p class="text-xs text-zinc-400">BlueWallet, Aqua, Sparrow, Krux, Jade, Coldcard, Trezor, Ledger e Nunchuk com tutoriais passo a passo e vídeos.</p>
+          </button>
+
+          <button onclick="openModuleSeed()" class="w-full text-left bg-card active:scale-[0.99] border border-borderDark rounded-3xl p-4 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <span class="w-11 h-11 rounded-2xl bg-oled border border-borderDark flex items-center justify-center text-2xl">🎲</span>
+                <div>
+                  <h3 class="text-sm font-extrabold text-white">Seed Phrase Offline & Entropia</h3>
+                  <span class="text-[10px] font-mono text-btc">BIP-39 • SeedQR • Simulador D6/Moeda</span>
+                </div>
+              </div>
+              <span class="text-btc font-bold">→</span>
+            </div>
+            <p class="text-xs text-zinc-400">Gere entropia real sem internet, grave em aço inox, entenda Passphrase (Tronco e Galhos) e Border Wallets.</p>
+          </button>
+
+          <button onclick="openModuleNode()" class="w-full text-left bg-card active:scale-[0.99] border border-borderDark rounded-3xl p-4 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <span class="w-11 h-11 rounded-2xl bg-oled border border-borderDark flex items-center justify-center text-2xl">🖥️</span>
+                <div>
+                  <h3 class="text-sm font-extrabold text-white">Rode seu Node Bitcoin</h3>
+                  <span class="text-[10px] font-mono text-btc">Core • Knots • Umbrel • Start9</span>
+                </div>
+              </div>
+              <span class="text-btc font-bold">→</span>
+            </div>
+            <p class="text-xs text-zinc-400">Tabela de hardware mínimo, passo a passo com server=1, Electrs/Fulcrum e conexão no Sparrow via Tor.</p>
+          </button>
+
+          <button onclick="openModuleHeranca()" class="w-full text-left bg-card active:scale-[0.99] border border-borderDark rounded-3xl p-4 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <span class="w-11 h-11 rounded-2xl bg-oled border border-borderDark flex items-center justify-center text-2xl">🏛️</span>
+                <div>
+                  <h3 class="text-sm font-extrabold text-white">Herança Bitcoin</h3>
+                  <span class="text-[10px] font-mono text-btc">7 métodos • Quiz • Gerador de Carta</span>
+                </div>
+              </div>
+              <span class="text-btc font-bold">→</span>
+            </div>
+            <p class="text-xs text-zinc-400">Do básico (Seed + Carta) ao avançado (Liana Timelock, Decaying Multisig e Nunchuk Honeybadger sem KYC).</p>
+          </button>
+        </div>
+
+        <!-- SUB 4.2: DICIONÁRIO (3 NÍVEIS) -->
+        <div id="asub-dicionario" class="asub-view hidden space-y-3.5">
+          <input type="text" id="dict-search" oninput="renderDictionary()" placeholder="🔍 Buscar termo (ex: UTXO, Liana, Knots)..." class="w-full bg-card border border-borderDark focus:border-btc rounded-2xl px-4 py-2.5 text-xs text-white outline-none" />
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="setDictLevel('i')" data-dl="i" class="dl-btn py-2 rounded-full text-xs font-bold bg-btc text-black">Iniciante</button>
+            <button onclick="setDictLevel('m')" data-dl="m" class="dl-btn py-2 rounded-full text-xs font-bold bg-card border border-borderDark text-zinc-300">Intermediário</button>
+            <button onclick="setDictLevel('a')" data-dl="a" class="dl-btn py-2 rounded-full text-xs font-bold bg-card border border-borderDark text-zinc-300">Avançado</button>
+          </div>
+          <div id="dict-cats" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+          <div id="dict-list" class="space-y-3"></div>
+        </div>
+
+        <!-- SUB 4.3: OPSEC & PRIVACIDADE -->
+        <div id="asub-opsec" class="asub-view hidden space-y-3.5">
+          <div class="bg-card border border-emerald/40 rounded-3xl p-4 flex items-center justify-between">
+            <div>
+              <span class="text-[10px] uppercase text-zinc-400 font-bold">Pontuação de Soberania</span>
+              <div id="opsec-score-txt" class="font-mono text-2xl font-extrabold text-emerald">0%</div>
+            </div>
+            <div class="text-right text-[11px] text-zinc-400">
+              <span id="opsec-level-badge" class="px-2.5 py-1 rounded-xl bg-emerald/15 text-emerald font-bold">Iniciante</span>
+            </div>
+          </div>
+          <div id="opsec-checklist" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- ==================== ABA 5: COFRES, UTXOs & SEGURANÇA ==================== -->
+      <section id="tab-cofres" class="tab-view hidden space-y-4">
+        <!-- Medidor de Lote (Hot -> Cold) -->
+        <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-white">📦 Medidor de Lote (Hot → Cold)</h3>
+              <p class="text-[11px] text-zinc-400">Consolide saldo de passagem rumo à Cold Wallet</p>
+            </div>
+            <button onclick="cycleBatchTarget()" class="text-[11px] font-mono text-btc underline">Meta</button>
+          </div>
+          <div>
+            <div class="flex justify-between font-mono text-xs mb-1.5">
+              <span id="batch-current-sats" class="text-white font-bold sensitive">0 sats</span>
+              <span id="batch-target-sats" class="text-zinc-400">Alvo: 1.000.000 sats</span>
+            </div>
+            <div class="w-full h-3 bg-oled rounded-full overflow-hidden border border-borderDark">
+              <div id="batch-bar" class="h-full bg-btc rounded-full transition-all" style="width:0%"></div>
+            </div>
+          </div>
+          <div id="batch-status-msg" class="text-xs text-zinc-400"></div>
+        </div>
+
+        <!-- Radar de Mempool sob demanda -->
+        <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">⛽ Radar de Mempool</h3>
+              <p class="text-[11px] text-zinc-400">Taxas ao vivo (mempool.space) • <span id="mempool-time" class="font-mono text-zinc-300">--:--:--</span></p>
+            </div>
+            <button onclick="fetchMempoolFees(true)" class="px-3 py-1.5 rounded-xl bg-oled border border-borderDark text-[11px] font-bold text-btc active:scale-95 shrink-0">⟳ Consultar</button>
+          </div>
+
+          <!-- 3 Cards de Taxa ao Vivo -->
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="bg-oled border border-borderDark rounded-2xl p-2.5">
+              <span class="text-[10px] text-zinc-400 block">Rápida</span>
+              <span id="fee-fast" class="font-mono text-sm font-extrabold text-white">--</span>
+              <span id="fee-fast-sats" class="font-mono text-[10px] text-zinc-400 block">-- sats</span>
+              <span id="fee-fast-brl" class="font-mono text-[10px] text-zinc-500 block">R$ --</span>
+            </div>
+            <div class="bg-oled border border-borderDark rounded-2xl p-2.5">
+              <span class="text-[10px] text-zinc-400 block">Média</span>
+              <span id="fee-half" class="font-mono text-sm font-extrabold text-btc">--</span>
+              <span id="fee-half-sats" class="font-mono text-[10px] text-btc/80 block">-- sats</span>
+              <span id="fee-half-brl" class="font-mono text-[10px] text-zinc-500 block">R$ --</span>
+            </div>
+            <div class="bg-oled border border-borderDark rounded-2xl p-2.5">
+              <span class="text-[10px] text-zinc-400 block">Econômica</span>
+              <span id="fee-hour" class="font-mono text-sm font-extrabold text-emerald">--</span>
+              <span id="fee-hour-sats" class="font-mono text-[10px] text-emerald/80 block">-- sats</span>
+              <span id="fee-hour-brl" class="font-mono text-[10px] text-zinc-500 block">R$ --</span>
+            </div>
+          </div>
+
+          <!-- Simulador de Envio na Hora -->
+          <div class="pt-3 border-t border-borderDark space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-white">⚡ Simulador de Envio na Hora</span>
+              <span id="ms-vbytes-badge" class="font-mono text-[10px] px-2 py-0.5 rounded-lg bg-oled border border-borderDark text-zinc-400">141 vB</span>
+            </div>
+
+            <!-- Valor em Sats + Atalhos -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="ms-sats" class="text-[10px] text-zinc-400 font-semibold">Quero enviar (sats)</label>
+                <span id="ms-sats-brl" class="font-mono text-[10px] text-btc">≈ R$ 0,00</span>
+              </div>
+              <input type="number" id="ms-sats" value="1000000" min="1000" step="10000" inputmode="numeric" oninput="calcMempoolSendSim()" class="w-full bg-oled border border-borderDark focus:border-btc rounded-xl px-3 py-2 font-mono text-sm font-bold text-white outline-none" />
+              <div class="grid grid-cols-4 gap-1.5">
+                <button type="button" onclick="setMempoolSimSats(100000)" class="py-1 rounded-lg bg-oled border border-borderDark text-[10px] font-mono font-bold text-zinc-300 active:border-btc">100k</button>
+                <button type="button" onclick="setMempoolSimSats(500000)" class="py-1 rounded-lg bg-oled border border-borderDark text-[10px] font-mono font-bold text-zinc-300 active:border-btc">500k</button>
+                <button type="button" onclick="setMempoolSimSats(1000000)" class="py-1 rounded-lg bg-oled border border-borderDark text-[10px] font-mono font-bold text-btc active:border-btc">1M</button>
+                <button type="button" onclick="setMempoolSimSats(5000000)" class="py-1 rounded-lg bg-oled border border-borderDark text-[10px] font-mono font-bold text-zinc-300 active:border-btc">5M</button>
+              </div>
+            </div>
+
+            <!-- UTXOs + Tipo de Endereço + Enviar Tudo -->
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="ms-utxos" class="text-[10px] text-zinc-400 block mb-1">Qtd. UTXOs (entradas)</label>
+                <input type="number" id="ms-utxos" value="1" min="1" max="200" inputmode="numeric" oninput="calcMempoolSendSim()" class="w-full bg-oled border border-borderDark rounded-xl px-2.5 py-2 font-mono text-xs text-white outline-none" />
+              </div>
+              <div>
+                <label for="ms-type" class="text-[10px] text-zinc-400 block mb-1">Tipo de Endereço</label>
+                <select id="ms-type" onchange="calcMempoolSendSim()" class="w-full bg-oled border border-borderDark rounded-xl px-2 py-2 text-[11px] text-white outline-none">
+                  <option value="segwit">Native SegWit (bc1q)</option>
+                  <option value="taproot">Taproot (bc1p)</option>
+                  <option value="legacy">Legacy (1...)</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="flex items-center justify-between bg-oled border border-borderDark rounded-xl px-3 py-2 cursor-pointer">
+              <span class="text-[11px] text-zinc-300 font-medium">Enviar tudo / Consolidar (1 saída, sem troco)</span>
+              <input type="checkbox" id="ms-sweep" onchange="calcMempoolSendSim()" class="w-4 h-4 accent-btc rounded" />
+            </label>
+
+            <!-- Tabela de Custo Exato por Prioridade -->
+            <div id="ms-breakdown" class="bg-oled border border-borderDark rounded-2xl p-3 space-y-1.5 text-[11px]"></div>
+
+            <!-- Semáforo de Momento ("Vale a pena agora?") -->
+            <div id="ms-traffic-light" class="rounded-2xl p-3.5 border transition-all space-y-1"></div>
+          </div>
+        </div>
+
+        <!-- Calculadora de Consolidação de UTXO -->
+        <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">🧮 Calculadora de Consolidação UTXO</h3>
+            <p class="text-[11px] text-zinc-400">Calcule vBytes, custo real e risco de poeira (dust)</p>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">Qtd UTXOs</label>
+              <input type="number" id="utxo-qty" value="10" min="1" max="500" oninput="calcUtxoConsolidation()" class="w-full bg-oled border border-borderDark rounded-xl px-2.5 py-2 font-mono text-xs text-white outline-none" />
+            </div>
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">Endereço</label>
+              <select id="utxo-type" onchange="calcUtxoConsolidation()" class="w-full bg-oled border border-borderDark rounded-xl px-2 py-2 text-[11px] text-white outline-none">
+                <option value="segwit">Native SegWit</option>
+                <option value="taproot">Taproot (bc1p)</option>
+                <option value="legacy">Legacy (1...)</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] text-zinc-400 block mb-1">Taxa (sat/vB)</label>
+              <input type="number" id="utxo-rate" value="5" min="1" max="500" oninput="calcUtxoConsolidation()" class="w-full bg-oled border border-borderDark rounded-xl px-2.5 py-2 font-mono text-xs text-white outline-none" />
+            </div>
+          </div>
+          <div id="utxo-calc-out" class="bg-oled border border-borderDark rounded-2xl p-3 text-xs space-y-1.5"></div>
+        </div>
+
+        <!-- Distribuição por Cofre & Não-KYC vs KYC -->
+        <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3">
+          <h3 class="text-sm font-bold text-white">🛡️ Cofres & Segregação KYC</h3>
+          <div id="privacy-split-bars" class="space-y-1.5"></div>
+          <div id="vaults-breakdown" class="space-y-1.5 pt-2 border-t border-borderDark"></div>
+        </div>
+
+        <!-- Segurança, PIN 6 dígitos, Camuflagem & Backups -->
+        <div class="bg-card border border-borderDark rounded-3xl p-4 space-y-3">
+          <h3 class="text-sm font-bold text-white">🔐 Segurança & Backups</h3>
+          <div class="flex items-center justify-between bg-oled border border-borderDark rounded-2xl p-3">
+            <div>
+              <span class="text-xs font-bold text-white block">Auto-borrão ao sair do app</span>
+              <span class="text-[10px] text-zinc-400">Protege a tela ao minimizar no iPhone</span>
+            </div>
+            <input type="checkbox" id="cfg-autoblur" onchange="saveSettings()" class="w-5 h-5 accent-btc rounded" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="startPinFlow('change_real')" class="py-2.5 rounded-xl bg-oled border border-borderDark text-xs font-bold text-white">Alterar PIN Real</button>
+            <button onclick="startPinFlow('change_decoy')" class="py-2.5 rounded-xl bg-oled border border-borderDark text-xs font-bold text-amber-300">Config. PIN Isca</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="engageCamouflage()" class="py-2.5 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold">🔒 Trancar Agora</button>
+            <button onclick="downloadWeatherIcon()" class="py-2.5 rounded-xl bg-oled border border-borderDark text-zinc-200 text-xs font-bold">⬇️ Ícone Clima PNG</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="openCryptoModal('export')" class="py-2.5 rounded-xl bg-oled border border-emerald/30 text-emerald text-xs font-bold">🔐 Backup AES-GCM</button>
+            <button onclick="openCryptoModal('import')" class="py-2.5 rounded-xl bg-oled border border-borderDark text-white text-xs font-bold">♻️ Restaurar AES</button>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="exportJSON()" class="py-2 rounded-xl bg-oled border border-borderDark text-[11px] font-semibold text-zinc-300">Exp. JSON</button>
+            <label class="py-2 rounded-xl bg-oled border border-borderDark text-[11px] font-semibold text-zinc-300 text-center cursor-pointer">
+              <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />Imp. JSON
+            </label>
+            <button onclick="openModal('modal-clear')" class="py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-[11px] font-semibold text-red-400">Limpar</button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- FAB (+) Aporte Rápido -->
+    <button id="fab-add" onclick="openQuickAporteModal()" aria-label="Aporte Rápido" class="fixed right-4 fab-pos z-30 w-14 h-14 rounded-full bg-btc active:scale-90 text-black font-black text-3xl flex items-center justify-center shadow-2xl shadow-btc/30 border-2 border-[#FFB347] transition">
+      +
+    </button>
+
+    <!-- BARRA DE NAVEGAÇÃO INFERIOR (5 ABAS) -->
+    <nav class="fixed bottom-0 inset-x-0 z-40 bg-[#09090B]/94 backdrop-blur-xl border-t border-borderDark pb-safe pt-2 px-2 max-w-md mx-auto">
+      <div class="grid grid-cols-5 gap-1">
+        <button onclick="switchTab('resumo')" data-tab="resumo" class="tab-btn flex flex-col items-center py-1 text-btc">
+          <span class="text-lg leading-none">📊</span>
+          <span class="text-[10px] font-semibold mt-1">Resumo</span>
+        </button>
+        <button onclick="switchTab('termometro')" data-tab="termometro" class="tab-btn flex flex-col items-center py-1 text-zinc-500">
+          <span class="text-lg leading-none">🌡️</span>
+          <span class="text-[10px] font-semibold mt-1">Termômetro</span>
+        </button>
+        <button onclick="switchTab('aportes')" data-tab="aportes" class="tab-btn flex flex-col items-center py-1 text-zinc-500">
+          <span class="text-lg leading-none">⚡</span>
+          <span class="text-[10px] font-semibold mt-1">Aportes</span>
+        </button>
+        <button onclick="switchTab('academia')" data-tab="academia" class="tab-btn flex flex-col items-center py-1 text-zinc-500">
+          <span class="text-lg leading-none">🎓</span>
+          <span class="text-[10px] font-semibold mt-1">Academia</span>
+        </button>
+        <button onclick="switchTab('cofres')" data-tab="cofres" class="tab-btn flex flex-col items-center py-1 text-zinc-500">
+          <span class="text-lg leading-none">🛡️</span>
+          <span class="text-[10px] font-semibold mt-1">Cofres</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAIS ==================== -->
+
+  <!-- Modal: Aporte Rápido -->
+  <div id="modal-aporte" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center no-print">
+    <div class="bg-card border-t sm:border border-borderDark rounded-t-3xl sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-white">⚡ Aporte Rápido</h3>
+        <button onclick="closeModal('modal-aporte')" class="w-8 h-8 rounded-full bg-oled text-zinc-400">✕</button>
+      </div>
+      <form onsubmit="saveQuickAporte(event)" class="space-y-3">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] text-zinc-400 block mb-1">Valor (R$) *</label>
+            <input type="number" id="qa-brl" step="0.01" min="1" required oninput="updateQAPreview()" placeholder="500.00" class="w-full bg-oled border border-borderDark focus:border-btc rounded-xl px-3 py-2.5 font-mono text-base font-bold text-white outline-none" />
+          </div>
+          <div>
+            <label class="text-[11px] text-zinc-400 block mb-1">Preço BTC (R$) *</label>
+            <input type="number" id="qa-price" step="1" min="1" required oninput="updateQAPreview()" class="w-full bg-oled border border-borderDark focus:border-btc rounded-xl px-3 py-2.5 font-mono text-sm text-white outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] text-zinc-400 block mb-1">Data</label>
+            <input type="date" id="qa-date" required class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          </div>
+          <div>
+            <label class="text-[11px] text-zinc-400 block mb-1">Taxa / Spread (%)</label>
+            <input type="number" id="qa-fee" step="0.1" min="0" value="0" oninput="updateQAPreview()" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 font-mono text-xs text-white outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[11px] text-zinc-400 block mb-1">Rota</label>
+            <select id="qa-route" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2.5 text-xs text-white outline-none">
+              <option value="Vexl/Mostro P2P">Vexl / Mostro P2P</option>
+              <option value="DePix/SideSwap">DePix / SideSwap</option>
+              <option value="Corretora KYC">Corretora KYC</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-zinc-400 block mb-1">Cofre Destino</label>
+            <select id="qa-vault" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2.5 text-xs text-white outline-none">
+              <option value="Krux">Krux (Cold)</option>
+              <option value="Jade">Blockstream Jade (Cold)</option>
+              <option value="Coldcard">Coldcard (Cold)</option>
+              <option value="Sparrow">Sparrow (Cold)</option>
+              <option value="BlueWallet">BlueWallet (Hot)</option>
+              <option value="Corretora">Corretora (Hot)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="cursor-pointer"><input type="radio" name="qa-priv" value="Non-KYC" checked class="peer sr-only" /><div class="text-center py-2 rounded-xl border border-borderDark bg-oled peer-checked:border-emerald peer-checked:bg-emerald/15 peer-checked:text-emerald text-xs font-bold text-zinc-400">🥷 Não-KYC</div></label>
+          <label class="cursor-pointer"><input type="radio" name="qa-priv" value="KYC" class="peer sr-only" /><div class="text-center py-2 rounded-xl border border-borderDark bg-oled peer-checked:border-amber-500 peer-checked:bg-amber-500/15 peer-checked:text-amber-400 text-xs font-bold text-zinc-400">🪪 KYC</div></label>
+        </div>
+        <div class="bg-oled border border-borderDark rounded-2xl p-3 flex items-center justify-between">
+          <span class="text-xs text-zinc-400">Sats líquidos:</span>
+          <span id="qa-preview" class="font-mono text-base font-extrabold text-btc">0 sats</span>
+        </div>
+        <button type="submit" class="w-full py-3.5 rounded-2xl bg-btc text-black font-extrabold text-sm">Salvar Aporte</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Cotação Manual Offline -->
+  <div id="modal-price" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-card border border-borderDark rounded-3xl w-full max-w-sm p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="text-sm font-bold text-white">Cotação BTC (Manual / Offline)</h3>
+        <button onclick="closeModal('modal-price')" class="text-zinc-400">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-1">BTC/BRL (R$)</label>
+          <input type="number" id="mp-brl" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 font-mono text-sm text-white outline-none" />
+        </div>
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-1">BTC/USD ($)</label>
+          <input type="number" id="mp-usd" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 font-mono text-sm text-white outline-none" />
+        </div>
+      </div>
+      <button onclick="saveManualPrice()" class="w-full py-2.5 rounded-xl bg-btc text-black font-bold text-xs">Salvar Cotação</button>
+    </div>
+  </div>
+
+  <!-- Modal: Ajuda Termômetro (?) -->
+  <div id="modal-thermo-help" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-card border border-borderDark rounded-3xl w-full max-w-sm p-5 space-y-3 text-xs text-zinc-300">
+      <div class="flex justify-between items-center">
+        <h3 class="text-sm font-bold text-white">Como funciona o Score?</h3>
+        <button onclick="closeModal('modal-thermo-help')" class="text-zinc-400">✕</button>
+      </div>
+      <p>O <strong>Termômetro do Bitcoin</strong> combina até 8 indicadores on-chain e de mercado em uma escala de <strong>-2.0 (Euforia / Venda)</strong> até <strong>+2.0 (Capitulação / Compra Forte)</strong>.</p>
+      <p>Você pode tocar em qualquer card de indicador para ativá-lo ou desativá-lo — tanto o sinal consolidado quanto o gráfico histórico reagem instantaneamente.</p>
+      <button onclick="closeModal('modal-thermo-help')" class="w-full py-2.5 rounded-xl bg-btc text-black font-bold">Entendi</button>
+    </div>
+  </div>
+
+  <!-- Modal: Nova Meta -->
+  <div id="modal-goal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-card border border-borderDark rounded-3xl w-full max-w-sm p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="text-sm font-bold text-white">🎯 Nova Meta</h3>
+        <button onclick="closeModal('modal-goal')" class="text-zinc-400">✕</button>
+      </div>
+      <form onsubmit="saveNewGoal(event)" class="space-y-3">
+        <input type="text" id="ng-title" required placeholder="Ex: Clube 0.21 BTC" class="w-full bg-oled border border-borderDark rounded-xl px-3.5 py-2.5 text-sm text-white outline-none" />
+        <input type="number" id="ng-btc" step="0.00000001" min="0.0001" required placeholder="Alvo em BTC (ex: 0.21)" class="w-full bg-oled border border-borderDark rounded-xl px-3.5 py-2.5 font-mono text-sm text-white outline-none" />
+        <button type="submit" class="w-full py-3 rounded-xl bg-btc text-black font-bold text-xs">Adicionar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Academia Interativa (Quizzes, Tutoriais, Node, Herança, Carta) -->
+  <div id="modal-academy" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center no-print">
+    <div class="bg-card border-t sm:border border-borderDark rounded-t-3xl sm:rounded-3xl w-full max-w-md max-h-[92vh] flex flex-col">
+      <div class="p-4 border-b border-borderDark flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="acad-back-btn" onclick="academyGoBack()" class="hidden px-2.5 py-1 rounded-lg bg-oled border border-borderDark text-xs font-bold text-zinc-300">←</button>
+          <h3 id="acad-modal-title" class="text-sm font-extrabold text-white truncate">Academia Bitcoin</h3>
+        </div>
+        <button onclick="closeModal('modal-academy')" class="w-8 h-8 rounded-full bg-oled text-zinc-400 shrink-0">✕</button>
+      </div>
+      <div id="acad-modal-body" class="p-4 pb-safe overflow-y-auto space-y-3.5 text-xs text-zinc-300"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Backup AES-GCM -->
+  <div id="modal-crypto" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-card border border-borderDark rounded-3xl w-full max-w-sm p-5 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 id="cm-title" class="text-sm font-bold text-white">🔐 Backup AES-GCM</h3>
+        <button onclick="closeModal('modal-crypto')" class="text-zinc-400">✕</button>
+      </div>
+      <div id="cm-file-wrap" class="hidden">
+        <input type="file" id="cm-file" accept=".stacksats,.json" class="w-full text-xs text-zinc-300 bg-oled border border-borderDark rounded-xl p-2" />
+      </div>
+      <input type="password" id="cm-pass" placeholder="Senha forte de criptografia" class="w-full bg-oled border border-borderDark rounded-xl px-3.5 py-2.5 text-sm text-white outline-none" />
+      <button onclick="runCryptoAction()" id="cm-btn" class="w-full py-3 rounded-xl bg-emerald text-black font-bold text-xs">Executar</button>
+    </div>
+  </div>
+
+  <!-- Modal: Limpar Dados -->
+  <div id="modal-clear" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-card border border-red-500/40 rounded-3xl w-full max-w-sm p-5 space-y-4">
+      <h3 class="text-sm font-bold text-red-400">⚠️ Apagar Todos os Dados?</h3>
+      <p class="text-xs text-zinc-300">Isso apagará aportes, metas, progresso da Academia e PINs salvos neste iPhone.</p>
+      <div class="flex gap-2">
+        <button onclick="closeModal('modal-clear')" class="flex-1 py-2.5 rounded-xl bg-oled border border-borderDark text-xs font-bold text-zinc-300">Cancelar</button>
+        <button onclick="confirmClearAll()" class="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold">Apagar Tudo</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ÍCONE DINÂMICO DE CLIMA (CANVAS 512x512)
+    // =========================================================================
+    let weatherIconDataURL = '';
+    function generateWeatherIcon() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 512);
+      g.addColorStop(0, '#1E90FF'); g.addColorStop(1, '#0EA5E9');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 512);
+
+      const glow = ctx.createRadialGradient(325, 175, 25, 325, 175, 150);
+      glow.addColorStop(0, 'rgba(255,230,100,0.85)'); glow.addColorStop(1, 'rgba(255,215,0,0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(325, 175, 150, 0, Math.PI * 2); ctx.fill();
+
+      const sg = ctx.createLinearGradient(250, 100, 390, 250);
+      sg.addColorStop(0, '#FFE066'); sg.addColorStop(1, '#F59E0B');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(325, 175, 82, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      ctx.shadowColor = 'rgba(14,165,233,0.35)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 12;
+      ctx.beginPath();
+      ctx.arc(170, 315, 68, 0, Math.PI * 2);
+      ctx.arc(245, 275, 86, 0, Math.PI * 2);
+      ctx.arc(335, 315, 68, 0, Math.PI * 2);
+      ctx.rect(170, 295, 165, 88);
+      ctx.fill();
+
+      weatherIconDataURL = c.toDataURL('image/png');
+      document.getElementById('dynamic-apple-icon').href = weatherIconDataURL;
+      document.getElementById('dynamic-favicon').href = weatherIconDataURL;
+    }
+
+    function downloadWeatherIcon() {
+      if (!weatherIconDataURL) generateWeatherIcon();
+      const a = document.createElement('a');
+      a.href = weatherIconDataURL; a.download = 'apple-touch-icon.png';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      showToast('Ícone apple-touch-icon.png baixado!');
+    }
+
+    // =========================================================================
+    // 2. ESTADO, STORAGE & DADOS BASE
+    // =========================================================================
+    const STORAGE_KEY = 'clima_stacksats_v4';
+    const SATS_PER_BTC = 100_000_000;
+
+    const HIST_BTC_USD = [
+      ['2011-07', 13.9], ['2012-06', 6.5], ['2013-04', 135], ['2013-11', 1050],
+      ['2014-10', 340], ['2015-01', 220], ['2015-12', 430], ['2016-01', 380],
+      ['2016-06', 670], ['2016-12', 960], ['2017-06', 2500], ['2017-12', 17500],
+      ['2018-06', 6400], ['2018-12', 3300], ['2019-06', 11200], ['2019-12', 7200],
+      ['2020-03', 5900], ['2020-08', 11600], ['2020-12', 28900], ['2021-01', 33000],
+      ['2021-04', 58000], ['2021-07', 34000], ['2021-11', 64000], ['2022-05', 30000],
+      ['2022-11', 16500], ['2023-03', 28000], ['2023-09', 26800], ['2023-12', 42500],
+      ['2024-03', 71000], ['2024-08', 59000], ['2024-12', 96000], ['2025-03', 84000],
+      ['2025-07', 108000], ['2025-10', 124000], ['2026-02', 92000], ['2026-06', 78000],
+      ['2026-10', 91000]
+    ];
+
+    const SAMPLE_APORTES = [
+      { id: 's1', date: '2026-09-10', brl: 1200, price: 510000, fee: 0.8, route: 'Vexl/Mostro P2P', vault: 'Krux', privacy: 'Non-KYC', isSample: true },
+      { id: 's2', date: '2026-10-10', brl: 1500, price: 545000, fee: 1.8, route: 'DePix/SideSwap', vault: 'Jade', privacy: 'Non-KYC', isSample: true },
+      { id: 's3', date: '2026-11-10', brl: 800, price: 530000, fee: 0.5, route: 'Corretora KYC', vault: 'BlueWallet', privacy: 'KYC', isSample: true }
+    ].map(a => {
+      const btc = (a.brl * (1 - a.fee / 100)) / a.price;
+      return { ...a, btc, sats: Math.round(btc * SATS_PER_BTC) };
+    });
+
+    const DECOY_APORTES = [
+      { id: 'd1', date: '2026-10-15', brl: 1100, price: 550000, fee: 0.5, route: 'Corretora KYC', vault: 'BlueWallet', privacy: 'KYC', btc: 0.002, sats: 200000 }
+    ];
+
+    const DEFAULT_PP_ITEMS = [
+      { id: 'pp1', name: 'Cafezinho', brl: 8.00 },
+      { id: 'pp2', name: 'Almoço', brl: 45.00 },
+      { id: 'pp3', name: 'Tanque de Gasolina', brl: 300.00 },
+      { id: 'pp4', name: 'Salário Mínimo', brl: 1518.00 },
+      { id: 'pp5', name: 'Carro Popular', brl: 75000.00 }
+    ];
+
+    let state = {
+      pinRealHash: '',
+      pinDecoyHash: '',
+      autoBlur: true,
+      discrete: false,
+      privacyFilter: 'ALL',
+      dashChartMode: 'brl',
+      thermoRange: 'MAX',
+      lastVault: 'Krux',
+      batchTargetSats: 1_000_000,
+      aportes: [...SAMPLE_APORTES],
+      goals: [
+        { id: 'g1', title: '1 Milhão de Sats', targetBtc: 0.01 },
+        { id: 'g2', title: '0.10 BTC (10M Sats)', targetBtc: 0.10 },
+        { id: 'g3', title: 'Clube dos 21 Milhões', targetBtc: 0.21 },
+        { id: 'g4', title: '1 Bitcoin Inteiro', targetBtc: 1.0 }
+      ],
+      ppItems: [...DEFAULT_PP_ITEMS],
+      acadChecks: {},
+      opsecChecks: {},
+      activeIndicators: {
+        ma200w: true, fng: true, rsi1m: true, mayer: true,
+        mvrv: true, realized: true, sopr: true, supplyProfit: true
+      }
+    };
+
+    let market = {
+      usd: 94500, brl: 552000, change24h: 1.25,
+      ma200w: 49500, ma200d: 84000, rsiMonthly: 53.5, fng: 44,
+      mempool: { fastestFee: 7, halfHourFee: 5, hourFee: 3 },
+      mempoolTime: '--:--:--',
+      lastUpdate: '--:--:--'
+    };
+
+    let isDecoySession = false;
+    let pinFlow = 'unlock', pinTempFirst = '', pinBuffer = '';
+    let dcaSimCurr = 'BRL', dcaBenches = new Set(['SP500']);
+    let dictLevel = 'i', dictCategory = 'Todos';
+    let cryptoMode = 'export';
+    let dashChartObj = null, thermoChartObj = null, dcaSimChartObj = null;
+    let academyStack = [];
+
+    // =========================================================================
+    // 3. DADOS DA ACADEMIA (WALLETS, NODES, HERANÇA, DICIONÁRIO, OPSEC)
+    // =========================================================================
+    const ytBtcheiros = q => `https://www.youtube.com/@bitcoinheiros/search?query=${encodeURIComponent(q)}`;
+    const ytBtcSessions = q => `https://www.youtube.com/@BTCSessions/search?query=${encodeURIComponent(q)}`;
+
+    const WALLETS_DB = [
+      { id: 'bluewallet', name: 'BlueWallet', type: 'MOBILE', levels: ['Custódia Simples'], desc: 'Carteira mobile open-source para iOS/Android. Excelente para começar e para watch-only (Xpub).', url: 'https://bluewallet.io', q: 'BlueWallet', steps: [
+        'Baixe a BlueWallet apenas pela App Store oficial (verifique o desenvolvedor Bluewallet Services).',
+        'Crie uma carteira Bitcoin (Native SegWit) e anote as 12 palavras em papel/metal offline.',
+        'Ative o PIN e a Plausible Deniability (carteira isca) nas configurações de segurança.',
+        'Para valores maiores, use a BlueWallet apenas como Watch-Only importando o Xpub da sua Hardware Wallet.'
+      ]},
+      { id: 'aqua', name: 'Aqua Wallet', type: 'MOBILE LN/LIQUID', levels: ['Custódia Simples'], desc: 'Carteira mobile da Jan3 com Bitcoin on-chain, Lightning e Liquid Network integrados.', url: 'https://aquawallet.io', q: 'Aqua Wallet', steps: [
+        'Instale a Aqua Wallet pela App Store oficial e gere sua seed de 12 palavras offline.',
+        'Use a camada Liquid (L-BTC) ou Lightning para receber compras pequenas (ex: DePix/P2P) pagando taxas baixas.',
+        'Quando acumular um lote saudável (≥ 1.000.000 sats), faça swap para Bitcoin on-chain e envie para sua Cold Storage.'
+      ]},
+      { id: 'sparrow', name: 'Sparrow Wallet', type: 'DESKTOP', levels: ['Custódia Simples', 'Passphrase', 'Multisig'], desc: 'A carteira desktop mais completa do ecossistema. Suporte nativo a Tor, Air-gapped QR, Multisig e Miniscript.', url: 'https://sparrowwallet.com', q: 'Sparrow Wallet', steps: [
+        'Baixe no site oficial sparrowwallet.com e verifique a assinatura GPG/hash SHA-256.',
+        'Em Preferences > Server, conecte ao seu próprio Node (Bitcoin Core ou Electrum) ou ative o Proxy Tor.',
+        'Crie uma carteira Watch-Only importando o Xpub via QR Code da sua Krux, Jade ou Coldcard.',
+        'Use a aba UTXOs para rotular cada entrada (KYC vs Não-KYC) e nunca misturar moedas de origens diferentes.'
+      ]},
+      { id: 'krux', name: 'Krux', type: 'HARDWARE DIY AIR-GAPPED', levels: ['Custódia Simples', 'Passphrase', 'Multisig'], desc: 'Firmware open-source air-gapped 100% via QR Code rodando em hardware genérico (K210/Maix Amigo).', url: 'https://selfcustody.github.io/krux/', q: 'Krux Bitcoin', steps: [
+        'Grave o firmware oficial verificado da Krux no dispositivo K210/Yahboom (nunca mais conecte o cabo USB no PC após gravar).',
+        'Gere sua seed de 12 ou 24 palavras usando a câmera ou rolagens de dados físicos (D6) 100% offline.',
+        'Anote a seed em aço inox e, se desejar, crie um SeedQR 21x21 para carregamento rápido (a Krux é stateless e apaga tudo ao desligar).',
+        'Exporte o Xpub via QR Code para a Sparrow Wallet ou BlueWallet e assine transações PSBTs apenas pela câmera.'
+      ]},
+      { id: 'jade', name: 'Blockstream Jade / Plus', type: 'HARDWARE AIR-GAPPED', levels: ['Custódia Simples', 'Passphrase', 'Multisig'], desc: 'Hardware wallet open-source com câmera integrada para assinatura air-gapped via QR Code.', url: 'https://blockstream.com/jade/', q: 'Blockstream Jade', steps: [
+        'Atualize o firmware no site oficial da Blockstream antes de criar qualquer seed.',
+        'Para máxima soberania, opere no modo Stateless (Temporary Signer) usando SeedQR ou palavras + Passphrase.',
+        'Vá em Options > Wallet > Export Xpub e leia o QR Code na Sparrow Wallet.',
+        'Assine transações PSBTs apontando a câmera da Jade para a tela do computador, sem usar cabo USB.'
+      ]},
+      { id: 'coldcard', name: 'Coldcard Q / MK4', type: 'HARDWARE AIR-GAPPED', levels: ['Custódia Simples', 'Passphrase', 'Multisig'], desc: 'Padrão-ouro da Coinkite. Suporte a QR Code (Q), MicroSD, dados físicos, PIN isca e Trick PINs.', url: 'https://coldcard.com', q: 'Coldcard', steps: [
+        'Verifique o lacre físico e o número da embalagem ao receber; confira as palavras anti-phishing no primeiro PIN.',
+        'Gere a seed de 24 palavras adicionando entropia extra com rolagens de dado físico (D6).',
+        'Configure uma Passphrase BIP39 e anote o Master Fingerprint para nunca errar a digitação.',
+        'Exporte o arquivo de carteira (ou QR no Q) para a Sparrow Wallet e assine PSBTs 100% offline.'
+      ]},
+      { id: 'trezor', name: 'Trezor', type: 'HARDWARE', levels: ['Custódia Simples', 'Passphrase'], desc: 'Hardware wallet pioneira com firmware open-source e interface amigável.', url: 'https://trezor.io', q: 'Trezor', steps: [
+        'Compre apenas no site oficial ou revendedor autorizado e instale o firmware Bitcoin-Only.',
+        'Gere a seed de 12 ou 24 palavras na tela da Trezor e faça o teste de verificação (Dry-Run).',
+        'Ative a Passphrase e conecte a Trezor diretamente na Sparrow Wallet para ter Coin Control completo.'
+      ]},
+      { id: 'ledger', name: 'Ledger', type: 'HARDWARE (ATENÇÃO)', levels: ['Custódia Simples'], warn: '⚠️ Alerta: Firmware fechado e recurso Ledger Recover (extração de shards da seed). Prefira hardware 100% open-source (Krux, Jade, Coldcard) para patrimônio principal.', desc: 'Hardware popular com Secure Element. Use preferencialmente integrada à Sparrow Wallet.', url: 'https://ledger.com', q: 'Ledger Sparrow', steps: [
+        'Evite usar o Ledger Live para privacidade; conecte sua Ledger diretamente na Sparrow Wallet.',
+        'Nunca ative o serviço Ledger Recover se busca autocustódia soberana.',
+        'Adicione uma Passphrase longa (25ª palavra) vinculada a um PIN secundário para maior proteção.'
+      ]},
+      { id: 'nunchuk', name: 'Nunchuk', type: 'MOBILE / MULTISIG', levels: ['Multisig'], desc: 'Coordenador de Multisig amigável para iOS/Desktop com plano Honeybadger de herança sem KYC.', url: 'https://nunchuk.io', q: 'Nunchuk', steps: [
+        'Baixe o app Nunchuk e adicione suas chaves físicas (Coldcard, Jade, Tapsigner ou Krux via QR).',
+        'Crie um cofre Multisig 2-de-3 distribuindo cada chave em um local geográfico diferente.',
+        'Faça backup obrigatório do arquivo BSMS (o mapa do cofre) em locais seguros — sem ele e perdendo 1 chave, você não recupera.',
+        'Opcional: conheça o plano Honeybadger (Multisig assistido 2-de-4 com timelock on-chain ou off-chain sem exigir KYC).'
+      ]}
+    ];
+
+    const NODE_TRAILS = {
+      core: {
+        name: 'Bitcoin Core (PC)', url: 'https://bitcoincore.org', q: 'Bitcoin Core node',
+        steps: [
+          'Acesse bitcoincore.org e baixe o instalador para Windows, macOS ou Linux. Verifique as assinaturas GPG.',
+          'Instale e escolha o SSD dedicado (1 TB para Full Node completo ou ative "Limitar armazenamento" para ~30 GB Prunado).',
+          'Aguarde a sincronização inicial (IBD) — pode levar de 1 a 5 dias. O computador pode ser usado normalmente.',
+          'Vá em Configurações > Opções > Abrir Arquivo de Configuração (bitcoin.conf), adicione a linha "server=1" e reinicie o Bitcoin Core.',
+          'Na Sparrow Wallet (Preferences > Server), selecione Bitcoin Core local e clique em Test Connection. O ícone ficará VERDE.'
+        ]
+      },
+      knots: {
+        name: 'Bitcoin Knots', url: 'https://bitcoinknots.org', q: 'Bitcoin Knots',
+        steps: [
+          'Baixe em bitcoinknots.org (implementação alternativa ao Core com maior controle de políticas de mempool e filtros).',
+          'Configure o diretório de dados (se já tiver o Core sincronizado, pode apontar para a mesma pasta de blocos).',
+          'Adicione "server=1" no bitcoin.conf para permitir conexão direta da Sparrow Wallet.',
+          'Conecte sua carteira ao seu Node Knots — um node só exerce voto econômico quando valida as suas próprias transações.'
+        ]
+      },
+      umbrel: {
+        name: 'Umbrel (Home / DIY)', url: 'https://umbrel.com', q: 'Umbrel Bitcoin node',
+        steps: [
+          'Instale o umbrelOS em um Mini PC / Raspberry Pi 4+ (com SSD 1TB+) ou use o Umbrel Home plug-and-play ligado ao roteador via cabo Ethernet.',
+          'Acesse umbrel.local no navegador, abra a App Store e instale "Bitcoin Node" (ou Bitcoin Knots). Aguarde 100% de sincronização.',
+          'Instale o indexador "Electrs" (ou Fulcrum) — o Node valida as regras, mas o Indexador é o catálogo ultrarrápido para carteiras.',
+          'Instale também o app "Mempool" para consultar taxas e transações na sua própria cópia da blockchain com 100% de privacidade.',
+          'No Sparrow Wallet, use o endereço .onion (Tor) ou LAN do Electrs. O botão de conexão ficará AZUL.'
+        ]
+      },
+      start9: {
+        name: 'Start9 (StartOS)', url: 'https://start9.com', q: 'Start9 Bitcoin node',
+        steps: [
+          'Instale o StartOS em um Mini PC dedicado ou utilize um Server One da Start9 conectado ao roteador.',
+          'No Marketplace, instale "Bitcoin Core" (ou Knots) e clique em Save > Start até completar o sync.',
+          'Instale o serviço "electrs" e o "Mempool" para ter seu próprio explorador de blocos privado.',
+          'Em electrs > Properties, copie o endereço Tor (.onion) e cole na Sparrow Wallet (Private Electrum + Proxy Tor).'
+        ]
+      }
+    };
+
+    const INHERITANCE_METHODS = [
+      { id: 'inh_carta', group: 'Sem Hardware Wallet', name: 'Seed + Carta', diff: 'FÁCIL', icon: '📝', desc: 'Instruções simples passo a passo + seed guardada em local seguro. Sem custo extra.', url: 'https://btcsessions.ca/learn', q: 'heranca bitcoin', steps: [
+        'Escreva uma Carta de Instruções clara explicando do zero o que é Bitcoin e onde está a seed (NUNCA escreva a seed na própria carta).',
+        'Grave a seed phrase em placa de aço inox e guarde em cofre físico conhecido pelo herdeiro.',
+        'Faça um teste prático em vida com um valor pequeno para garantir que seu familiar entende o processo.'
+      ]},
+      { id: 'inh_split', group: 'Sem Hardware Wallet', name: 'Seed Split (2-de-3)', diff: 'MÉDIO', icon: '✂️', desc: 'Divida a seed em 3 partes onde quaisquer 2 reconstroem o todo. Ninguém sozinho acessa.', url: 'https://btcsessions.ca/learn', q: 'seed split bitcoin', steps: [
+        'Use divisão 2-de-3 (Parte A: palavras 1-16; Parte B: palavras 9-24; Parte C: palavras 1-8 e 17-24) ou Shamir SLIP-39.',
+        'Distribua as 3 placas de metal em locais físicos distintos e deixe na Carta onde encontrar pelo menos 2 delas.',
+        'Nunca armazene duas partes no mesmo imóvel (princípio da separação + fator ônibus).'
+      ]},
+      { id: 'inh_pass', group: 'Com Hardware Wallet', name: 'Passphrase + Carta (Tronco e Galhos)', diff: 'MÉDIO', icon: '🌳', desc: 'Uma seed (tronco) e passphrases individuais (galhos) para cada herdeiro.', url: 'https://btcsessions.ca/learn', q: 'passphrase heranca bitcoin', steps: [
+        'Mantenha a Seed principal (tronco) em placa de metal no cofre com um pequeno saldo isca.',
+        'Crie uma Passphrase forte (galho) para o patrimônio principal (ou um galho por filho).',
+        'Entregue a Passphrase por canal separado da Seed (ex: testamento, cofre de banco ou pessoa de confiança).'
+      ]},
+      { id: 'inh_multi', group: 'Com Hardware Wallet', name: 'Multisig Distribuído 2-de-3', diff: 'AVANÇADO', icon: '🗝️', desc: '3 chaves em locais/pessoas diferentes (ex: Você, Herdeiro, Cofre/Advogado).', url: 'https://sparrowwallet.com', q: 'multisig sparrow bitcoin', steps: [
+        'Crie um cofre Multisig 2-de-3 na Sparrow Wallet combinando hardware de fabricantes distintos (ex: Krux + Jade + Coldcard).',
+        'Guarde cópias do Output Descriptor (o mapa do cofre) junto a cada chave — sem o descritor o multisig não pode ser reconstruído.',
+        'Distribua geograficamente: 1 chave com você, 1 com o herdeiro, 1 em cofre externo.'
+      ]},
+      { id: 'inh_liana', group: 'Com Hardware Wallet', name: 'Liana Timelock (Miniscript)', diff: 'MÉDIO', icon: '⏱️', desc: 'A chave do herdeiro se ativa automaticamente após X meses de inatividade. 100% on-chain.', url: 'https://wizardsardine.com/liana/', q: 'Liana Wallet', steps: [
+        'Abra a Liana Wallet e crie um contrato Simple Inheritance (Chave Primária = sua; Chave de Recuperação = herdeiro após 1 ano / ~52.500 blocos).',
+        'Fluxo Nível God (Air-gapped): copie o Descritor gerado pela Liana e importe na Sparrow Wallet em Policy Type > Custom Miniscript.',
+        'Salve o Descritor junto com a hardware wallet do herdeiro e faça o "Refresh" (enviar para si mesmo) antes de completar 1 ano.'
+      ]},
+      { id: 'inh_decay', group: 'Com Hardware Wallet', name: 'Liana Decaying Multisig', diff: 'EXPERT', icon: '🛡️', desc: 'Multisig 2-de-3 no dia a dia que "decai" para 1-de-3 após 1 ano sem movimentação.', url: 'https://wizardsardine.com/liana/', q: 'Liana decaying multisig', steps: [
+        'Na Liana (Build Your Own), configure Primary Spending = 2-de-3 chaves (proteção contra roubo/coação hoje).',
+        'Configure Recovery Option = após 52.500 blocos (~1 ano), qualquer 1 das 3 chaves pode movimentar sozinha.',
+        'Importe o Descritor na Sparrow Wallet para operar 100% Air-gapped via QR Code e renove o timelock anualmente.'
+      ]},
+      { id: 'inh_nunchuk', group: 'Com Hardware Wallet', name: 'Nunchuk Honeybadger (Sem KYC)', diff: 'AVANÇADO', icon: '🦡', desc: 'Multisig assistido 2-de-4 no celular com planejamento sucessório integrado e sem KYC.', url: 'https://nunchuk.io', q: 'Nunchuk Honeybadger', steps: [
+        'Configure o cofre 2-de-4 no app Nunchuk (3 chaves suas + 1 chave assistida da Nunchuk).',
+        'Escolha entre On-chain Timelock (máxima soberania) ou Off-chain Timelock (mais flexível para editar datas).',
+        'Entregue ao beneficiário a Chave de Herança + a Magic Phrase (4 palavras) e guarde o arquivo BSMS offline.'
+      ]}
+    ];
+
+    const DICT_CATEGORIES = [
+      'Todos', 'Bitcoin Fundamental', 'Segurança e Carteiras', 'Rede e Protocolo',
+      'Lightning Network', 'Mineração', 'Macroeconomia', 'Mercado e Investimentos'
+    ];
+
+    const DICT_TERMS = [
+      { t: '200W MA', c: 'Mercado e Investimentos', i: 'Média do preço do Bitcoin nos últimos 4 anos (200 semanas).', m: 'Média Móvel Simples de 200 semanas; historicamente atua como piso de longo prazo em bear markets.', a: 'Indicador estrutural de tendência secular que suaviza um ciclo completo de halving (200 semanas ≈ 3,84 anos).' },
+      { t: 'Air-Gapped', c: 'Segurança e Carteiras', i: 'Aparelho que nunca encosta na internet, nem por cabo USB ou Wi-Fi.', m: 'Hardware wallet isolada (Krux, Jade, Coldcard) que só troca dados via QR Code ou MicroSD.', a: 'Isolamento físico total da chave privada onde a assinatura de PSBTs ocorre em ambiente determinístico offline.' },
+      { t: 'BIP-39', c: 'Segurança e Carteiras', i: 'Padrão que transforma códigos complexos nas 12 ou 24 palavras da sua carteira.', m: 'Lista oficial de 2048 palavras em inglês que representa 128 ou 256 bits de entropia + checksum.', a: 'Derivação de seed binária de 512 bits via PBKDF2-HMAC-SHA512 (2048 iterações) com salt "mnemonic"+passphrase.' },
+      { t: 'Bitcoin Knots', c: 'Rede e Protocolo', i: 'Versão alternativa do programa do Node Bitcoin com mais opções de controle.', m: 'Implementação mantida por Luke Dashjr compatível com o consenso, mas com filtros mais rígidos de mempool.', a: 'Cliente full node focado em políticas de relay configuráveis, redução de dados não-monetários e soberania do operador.' },
+      { t: 'Coin Control', c: 'Segurança e Carteiras', i: 'Escolher exatamente quais "notas" (UTXOs) de Bitcoin você quer gastar.', m: 'Recurso essencial na Sparrow Wallet para não misturar moedas KYC com moedas Não-KYC.', a: 'Seleção manual de inputs em uma transação para mitigar heurísticas de clusterização (CIOH) e otimizar taxas.' },
+      { t: 'CoinJoin', c: 'Rede e Protocolo', i: 'Misturar transações com outras pessoas para aumentar a privacidade.', m: 'Transação colaborativa não-custodial onde vários usuários recebem saídas de valor idêntico.', a: 'Protocolo de privacidade on-chain que quebra a ligação determinística entre inputs e outputs sem custódia de terceiros.' },
+      { t: 'Cold Storage', c: 'Segurança e Carteiras', i: 'Guardar Bitcoin totalmente offline, longe de hackers.', m: 'Uso de hardware wallets ou placas de metal cujas chaves nunca tocaram em dispositivos online.', a: 'Arquitetura de custódia fria com geração de entropia offline, assinatura air-gapped e redundância física.' },
+      { t: 'DCA', c: 'Mercado e Investimentos', i: 'Comprar um valor fixo de Bitcoin todo mês ou semana sem tentar adivinhar o preço.', m: 'Dollar-Cost Averaging: dilui o preço médio de entrada e remove o fator emocional.', a: 'Alocação sistemática periódica que otimiza acumulação de satoshis sob alta volatilidade cíclica.' },
+      { t: 'Descriptor (Mapa)', c: 'Segurança e Carteiras', i: 'O "mapa" que ensina a carteira onde encontrar seus Bitcoins em cofres avançados.', m: 'Output Descriptor: obrigatório fazer backup em Multisig e Timelocks (Liana), pois só as seeds não bastam.', a: 'Linguagem padronizada (BIP380+) que descreve exatamente o script, chaves públicas e caminhos de derivação de um cofre.' },
+      { t: 'Dust (Poeira)', c: 'Rede e Protocolo', i: 'Pedaços tão pequenos de Bitcoin que a taxa para gastar custa mais que o próprio valor.', m: 'UTXOs muito pequenas ficam presas quando a mempool sobe para 50–100 sat/vB.', a: 'Saídas abaixo do limite econômico de gasto (spendability threshold) dado o custo em vBytes do input.' },
+      { t: 'Fear & Greed', c: 'Mercado e Investimentos', i: 'Termômetro de 0 a 100 que mede o medo ou a ganância do mercado.', m: 'Medo Extremo (<25) costuma indicar oportunidades; Ganância Extrema (>75) pede cautela.', a: 'Índice composto de sentimento baseado em volatilidade, momentum, volume, mídias sociais e dominância.' },
+      { t: 'Full Node', c: 'Rede e Protocolo', i: 'Computador rodando o software do Bitcoin para verificar tudo sem confiar em ninguém.', m: 'Valida independentemente cada bloco e transação desde 2009, garantindo privacidade e soberania.', a: 'Nó validador completo das regras de consenso que elimina confiança em servidores Electrum públicos.' },
+      { t: 'Halving', c: 'Mineração', i: 'Evento a cada 4 anos que corta pela metade a criação de novos Bitcoins.', m: 'A cada 210.000 blocos a recompensa dos mineradores cai 50%, reduzindo a emissão nova.', a: 'Choque programado de oferta que converge assintoticamente o suprimento para o limite de 21 milhões de BTC.' },
+      { t: 'Hardware Wallet', c: 'Segurança e Carteiras', i: 'Aparelho físico dedicado apenas a guardar suas chaves e assinar transações offline.', m: 'Exemplos: Krux, Blockstream Jade, Coldcard. Mantém a chave privada isolada do computador/celular.', a: 'Dispositivo assinador dedicado (Signing Device) que processa PSBTs sem expor a chave mestra ao ambiente host.' },
+      { t: 'Inflação Monetária', c: 'Macroeconomia', i: 'Criação de mais dinheiro pelo governo que faz seu poder de compra cair.', m: 'Expansão da base monetária fiduciária que corrói poupança em reais e dólares ao longo dos anos.', a: 'Diluição estrutural de moedas fiduciárias lastreadas em dívida, contra a qual o BTC atua como reserva escassa.' },
+      { t: 'KYC / Não-KYC', c: 'Segurança e Carteiras', i: 'KYC exige seu CPF na corretora; Não-KYC é comprar com privacidade (P2P).', m: 'Moedas KYC ficam vinculadas ao seu CPF em bancos de dados; nunca misture com UTXOs Não-KYC.', a: 'Segregação estrita de conjuntos UTXO para impedir que empresas de análise de blockchain mapeiem seu patrimônio total.' },
+      { t: 'Lightning Network', c: 'Lightning Network', i: 'Segunda camada do Bitcoin para pagamentos instantâneos e quase gratuitos.', m: 'Rede de canais de pagamento bidirecionais ancorados na camada base do Bitcoin.', a: 'Protocolo L2 baseado em HTLCs e transações de compromisso off-chain que escala o BTC para milhões de TPS.' },
+      { t: 'Liquid Network', c: 'Rede e Protocolo', i: 'Rede lateral rápida e confidencial usada em swaps P2P (DePix/SideSwap).', m: 'Sidechain federada com blocos de 1 minuto e valores ocultos (Confidential Transactions).', a: 'Rede de liquidação L-BTC pareada 1:1 com BTC via peg federado, excelente para acumular antes de consolidar na L1.' },
+      { t: 'Mayer Multiple', c: 'Mercado e Investimentos', i: 'Mostra se o Bitcoin está barato ou caro comparado à média dos últimos 200 dias.', m: 'Preço atual dividido pela Média Móvel de 200 dias. Abaixo de 0.8 indica desconto histórico.', a: 'Oscilador de regressão à média de longo prazo que mensura desvios cíclicos em relação à 200D MA.' },
+      { t: 'Mempool', c: 'Rede e Protocolo', i: 'A "sala de espera" onde ficam as transações aguardando um bloco.', m: 'Ordena transações pela taxa paga em sat/vB. Consulte antes de consolidar UTXOs.', a: 'Memória local de cada node contendo transações válidas não confirmadas sujeitas a políticas de RBF e CPFP.' },
+      { t: 'Multisig', c: 'Segurança e Carteiras', i: 'Cofre que exige mais de uma chave para movimentar o Bitcoin (ex: 2 de 3).', m: 'Elimina ponto único de falha contra perda ou roubo físico de uma chave.', a: 'Script P2WSH/Taproot exigindo M assinaturas válidas dentre N chaves públicas com backup do Descriptor.' },
+      { t: 'MVRV Ratio', c: 'Mercado e Investimentos', i: 'Compara o preço atual do Bitcoin com o preço médio pago pelo mercado.', m: 'Market Value / Realized Value. Abaixo de 1.0 indica mercado no prejuízo (zona forte de compra).', a: 'Razão entre Market Cap e Realized Cap; valores extremos (>3.5) historicamente sinalizam topos de ciclo.' },
+      { t: 'Node Prunado', c: 'Rede e Protocolo', i: 'Full Node que economiza espaço em disco apagando blocos antigos já verificados.', m: 'Valida toda a blockchain desde 2009 mas ocupa apenas ~30 GB no SSD.', a: 'Modo operacional (prune=N) que preserva segurança total de validação mantendo apenas o UTXO set e blocos recentes.' },
+      { t: 'Passphrase', c: 'Segurança e Carteiras', i: 'Senha extra (25ª palavra) que cria uma carteira secreta dentro da sua seed.', m: 'Protege contra roubo físico da placa de metal e permite criar carteiras isca (Tronco e Galhos).', a: 'Salt BIP39 opcional concatenado no PBKDF2; não possui checksum, exigindo verificação do Master Fingerprint.' },
+      { t: 'Proof of Work', c: 'Mineração', i: 'O trabalho computacional real que protege a rede Bitcoin contra fraudes.', m: 'Mineradores gastam energia para encontrar um hash válido abaixo do alvo de dificuldade.', a: 'Consenso termodinâmico que resolve o Problema dos Generais Bizantinos em rede aberta sem permissão.' },
+      { t: 'PSBT', c: 'Segurança e Carteiras', i: 'Transação pronta para ser assinada offline via QR Code ou MicroSD.', m: 'Partially Signed Bitcoin Transaction (BIP174): ponte segura entre Sparrow e Krux/Jade/Coldcard.', a: 'Formato binário extensível contendo metadados de inputs, caminhos de derivação e assinaturas parciais.' },
+      { t: 'RBF', c: 'Rede e Protocolo', i: 'Permite aumentar a taxa de uma transação enviada se ela demorar a confirmar.', m: 'Replace-By-Fee: substitui uma transação ainda na mempool por outra idêntica pagando mais sat/vB.', a: 'Sinalização BIP125 (nSequence < 0xfffffffe) que habilita substituição determinística de transações não confirmadas.' },
+      { t: 'Realized Price', c: 'Mercado e Investimentos', i: 'Preço médio pelo qual todos os Bitcoins em circulação foram movimentados pela última vez.', m: 'Atua como suporte histórico fortíssimo durante bear markets.', a: 'Realized Cap dividido pelo suprimento circulante; reflete o custo base agregado on-chain.' },
+      { t: 'Satoshi', c: 'Bitcoin Fundamental', i: 'A menor fração do Bitcoin: 1 BTC = 100.000.000 satoshis (sats).', m: 'Unidade prática para metas de acúmulo, DCA e pagamentos na Lightning Network.', a: 'Subunidade inteira base (10^-8 BTC) utilizada nativamente nos campos de valor das transações.' },
+      { t: 'Seed Phrase', c: 'Segurança e Carteiras', i: 'As 12 ou 24 palavras que são a chave mestra do seu Bitcoin.', m: 'Quem tem essas palavras controla os fundos em qualquer carteira compatível. Guarde em aço offline.', a: 'Representação mnemônica BIP39 da entropia raiz que deriva toda a árvore hierárquica determinística (BIP32).' },
+      { t: 'SeedQR', c: 'Segurança e Carteiras', i: 'Sua seed phrase desenhada como um QR Code no papel para escanear na Krux ou Jade.', m: 'Formato 21x21 (12 palavras) ou 25x25 (24 palavras) para carregar chaves offline em segundos.', a: 'Codificação numérica compacta dos índices BIP39 em matriz QR padrão ou compacta para signers stateless.' },
+      { t: 'SOPR', c: 'Mercado e Investimentos', i: 'Mostra se as pessoas estão vendendo Bitcoin com lucro ou prejuízo hoje.', m: 'Spent Output Profit Ratio. Abaixo de 1.0 indica capitulação/vendas no prejuízo.', a: 'Razão entre o valor realizado em USD no momento do gasto do UTXO e seu valor na criação.' },
+      { t: 'Timelock / Miniscript', c: 'Segurança e Carteiras', i: 'Trava de tempo programada na rede Bitcoin para planos de herança automáticos.', m: 'Usado pela Liana Wallet: libera a chave do herdeiro após X meses sem movimentação.', a: 'Linguagem estruturada sobre Bitcoin Script combinando OpCodes CSV/CLTV para políticas de gasto auditáveis.' },
+      { t: 'UTXO', c: 'Bitcoin Fundamental', i: 'Cada "nota" ou "moeda" individual de Bitcoin que você recebeu na carteira.', m: 'Unspent Transaction Output: consolide lotes pequenos quando a mempool estiver baixa para economizar taxas futuras.', a: 'Modelo contábil de saídas não gastas consumidas integralmente como inputs em novas transações.' },
+      { t: 'Xpub', c: 'Segurança e Carteiras', i: 'Chave pública que permite apenas VER o saldo e receber, sem poder gastar.', m: 'Usada para criar carteiras Watch-Only no celular/Sparrow mantendo a chave privada offline.', a: 'Chave pública estendida BIP32 (xpub/zpub) que deriva todos os endereços filhos; nunca exponha publicamente.' }
+    ];
+
+    const OPSEC_ITEMS = [
+      { id: 'op1', lv: 'Iniciante', text: 'Anotar Seed Phrase apenas em papel/metal (zero fotos, zero nuvem, zero print).' },
+      { id: 'op2', lv: 'Iniciante', text: 'Ativar PIN de 6 dígitos + Auto-borrão + Camuflagem de Clima neste app.' },
+      { id: 'op3', lv: 'Iniciante', text: 'Fazer teste de recuperação da carteira com valor simbólico antes de mover patrimônio.' },
+      { id: 'op4', lv: 'Intermediário', text: 'Segregar estritamente UTXOs KYC de UTXOs Não-KYC (nunca misturar na mesma transação).' },
+      { id: 'op5', lv: 'Intermediário', text: 'Consolidar lotes ≥ 1.000.000 sats antes de enviar para Cold Storage (evitar dust).' },
+      { id: 'op6', lv: 'Intermediário', text: 'Usar Hardware Wallet Air-Gapped (Krux, Jade ou Coldcard) com Passphrase BIP39.' },
+      { id: 'op7', lv: 'Intermediário', text: 'Gravar Seed Phrase em aço inox 316L resistente a fogo e água.' },
+      { id: 'op8', lv: 'Avançado', text: 'Conectar a Sparrow Wallet ao seu próprio Full Node via Tor (zero vazamento de IP/Xpub).' },
+      { id: 'op9', lv: 'Avançado', text: 'Verificar assinaturas GPG / hash SHA-256 ao baixar softwares e firmwares.' },
+      { id: 'op10', lv: 'Avançado', text: 'Manter plano de Herança Bitcoin documentado (Carta + Descritor) com revisão anual.' }
+    ];
+
+    // =========================================================================
+    // 4. INICIALIZAÇÃO, PIN 6 DÍGITOS & CAMUFLAGEM
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      generateWeatherIcon();
+      loadState();
+      setupWeatherSecretTrigger();
+      setupPrivacyGuards();
+      document.getElementById('cfg-autoblur').checked = !!state.autoBlur;
+
+      if (!state.pinRealHash) {
+        startPinFlow('setup_real');
+      } else {
+        document.getElementById('weather-screen').classList.remove('hidden');
+      }
+
+      renderAll();
+      calcUtxoConsolidation();
+      refreshMarketData(false);
+      setInterval(() => refreshMarketData(false), 5 * 60 * 1000);
+    });
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) state = { ...state, ...JSON.parse(raw) };
+      } catch (e) {}
+    }
+
+    function saveState() {
+      if (isDecoySession) return;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    async function sha256(str) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function setupWeatherSecretTrigger() {
+      const el = document.getElementById('weather-secret-trigger');
+      let taps = 0, tTimer = null, hTimer = null;
+      el.addEventListener('click', () => {
+        taps++; clearTimeout(tTimer);
+        if (taps >= 3) { taps = 0; openPinFromWeather(); }
+        else tTimer = setTimeout(() => { taps = 0; }, 900);
+      });
+      const startHold = () => { hTimer = setTimeout(() => openPinFromWeather(), 900); };
+      const endHold = () => clearTimeout(hTimer);
+      el.addEventListener('touchstart', startHold, { passive: true });
+      el.addEventListener('touchend', endHold);
+      el.addEventListener('mousedown', startHold);
+      el.addEventListener('mouseup', endHold);
+    }
+
+    function openPinFromWeather() {
+      document.getElementById('weather-screen').classList.add('hidden');
+      startPinFlow('unlock');
+    }
+
+    function engageCamouflage() {
+      document.getElementById('weather-screen').classList.remove('hidden');
+    }
+
+    function startPinFlow(flow) {
+      pinFlow = flow; pinBuffer = ''; updatePinDots();
+      const scr = document.getElementById('pin-screen');
+      const title = document.getElementById('pin-title');
+      const sub = document.getElementById('pin-subtitle');
+      const tip = document.getElementById('pin-setup-tip');
+      const leftBtn = document.getElementById('pin-left-btn');
+      scr.classList.remove('hidden'); tip.classList.add('hidden');
+
+      if (flow === 'setup_real') {
+        title.textContent = 'Crie seu PIN de 6 Dígitos';
+        sub.textContent = 'Proteção local exclusiva deste iPhone';
+        tip.classList.remove('hidden'); leftBtn.textContent = 'Limpar';
+      } else if (flow === 'setup_confirm') {
+        title.textContent = 'Confirme seu PIN Real';
+        sub.textContent = 'Digite novamente os 6 dígitos'; leftBtn.textContent = 'Voltar';
+      } else if (flow === 'unlock') {
+        title.textContent = 'Digite seu PIN';
+        sub.textContent = 'Código de 6 dígitos'; leftBtn.textContent = '☁️ Clima';
+      } else if (flow === 'change_real') {
+        title.textContent = 'Novo PIN Real (6 dígitos)';
+        sub.textContent = 'Digite o novo código principal'; leftBtn.textContent = 'Cancelar';
+      } else if (flow === 'change_decoy') {
+        title.textContent = 'PIN Isca / Duress (6 dígitos)';
+        sub.textContent = 'Abre portfólio fictício p/ vídeos ou emergência'; leftBtn.textContent = 'Cancelar';
+      }
+    }
+
+    function pinLeftAction() {
+      if (pinFlow === 'unlock') {
+        document.getElementById('pin-screen').classList.add('hidden');
+        document.getElementById('weather-screen').classList.remove('hidden');
+      } else if (pinFlow === 'change_real' || pinFlow === 'change_decoy') {
+        document.getElementById('pin-screen').classList.add('hidden');
+      } else if (pinFlow === 'setup_confirm') {
+        startPinFlow('setup_real');
+      } else { pinBuffer = ''; updatePinDots(); }
+    }
+
+    function pinBackspace() { pinBuffer = pinBuffer.slice(0, -1); updatePinDots(); }
+    function updatePinDots() {
+      const dots = document.getElementById('pin-dots').children;
+      for (let i = 0; i < 6; i++) {
+        dots[i].className = i < pinBuffer.length
+          ? 'w-3.5 h-3.5 rounded-full bg-btc border-2 border-btc transition-all scale-110'
+          : 'w-3.5 h-3.5 rounded-full border-2 border-zinc-600 transition-all';
+      }
+    }
+
+    async function pinKey(d) {
+      if (pinBuffer.length >= 6) return;
+      pinBuffer += d; updatePinDots();
+      if (pinBuffer.length < 6) return;
+      const entered = pinBuffer;
+      setTimeout(async () => {
+        const hash = await sha256(entered);
+        if (pinFlow === 'setup_real') { pinTempFirst = entered; startPinFlow('setup_confirm'); }
+        else if (pinFlow === 'setup_confirm') {
+          if (entered === pinTempFirst) {
+            state.pinRealHash = hash; saveState();
+            document.getElementById('pin-screen').classList.add('hidden');
+            showToast('PIN de 6 dígitos criado!');
+          } else {
+            document.getElementById('pin-subtitle').textContent = 'Os códigos não coincidem.';
+            pinBuffer = ''; updatePinDots();
+          }
+        } else if (pinFlow === 'change_real') {
+          if (hash === state.pinDecoyHash) { document.getElementById('pin-subtitle').textContent = 'Deve ser diferente do PIN Isca.'; pinBuffer = ''; updatePinDots(); return; }
+          state.pinRealHash = hash; saveState(); document.getElementById('pin-screen').classList.add('hidden'); showToast('PIN Real atualizado!');
+        } else if (pinFlow === 'change_decoy') {
+          if (hash === state.pinRealHash) { document.getElementById('pin-subtitle').textContent = 'Deve ser diferente do PIN Real.'; pinBuffer = ''; updatePinDots(); return; }
+          state.pinDecoyHash = hash; saveState(); document.getElementById('pin-screen').classList.add('hidden'); showToast('PIN Isca ativado!');
+        } else if (pinFlow === 'unlock') {
+          if (hash === state.pinRealHash) { isDecoySession = false; document.getElementById('pin-screen').classList.add('hidden'); renderAll(); }
+          else if (state.pinDecoyHash && hash === state.pinDecoyHash) { isDecoySession = true; document.getElementById('pin-screen').classList.add('hidden'); renderAll(); }
+          else { document.getElementById('pin-subtitle').textContent = 'PIN incorreto.'; pinBuffer = ''; updatePinDots(); }
+        }
+      }, 110);
+    }
+
+    function setupPrivacyGuards() {
+      const trigger = () => {
+        if (state.autoBlur && state.pinRealHash) {
+          document.body.classList.add('privacy-blur-active');
+          document.getElementById('blur-curtain').classList.remove('hidden');
+        }
+      };
+      document.addEventListener('visibilitychange', () => { if (document.hidden) trigger(); });
+      window.addEventListener('blur', trigger);
+    }
+    function dismissBlurCurtain() {
+      document.body.classList.remove('privacy-blur-active');
+      document.getElementById('blur-curtain').classList.add('hidden');
+    }
+
+    // =========================================================================
+    // 5. DADOS DE MERCADO AO VIVO (BINANCE + COINGECKO + F&G + MEMPOOL)
+    // =========================================================================
+    async function refreshMarketData(manual = false) {
+      const icon = document.getElementById('hdr-refresh-icon');
+      icon.classList.add('animate-spin-fast');
+      let ok = false;
+      try {
+        const [u, b] = await Promise.all([
+          fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT').then(r => r.json()),
+          fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=BTCBRL').then(r => r.json())
+        ]);
+        if (u.lastPrice && b.lastPrice) {
+          market.usd = parseFloat(u.lastPrice); market.brl = parseFloat(b.lastPrice);
+          market.change24h = parseFloat(u.priceChangePercent) || 0; ok = true;
+        }
+      } catch (e) {
+        try {
+          const cg = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd,brl&include_24hr_change=true').then(r => r.json());
+          if (cg.bitcoin) { market.usd = cg.bitcoin.usd; market.brl = cg.bitcoin.brl; market.change24h = cg.bitcoin.usd_24h_change || 0; ok = true; }
+        } catch (err) {}
+      }
+
+      try {
+        const [wC, dC, mC] = await Promise.all([
+          fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1w&limit=205').then(r => r.json()),
+          fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=205').then(r => r.json()),
+          fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1M&limit=36').then(r => r.json())
+        ]);
+        if (Array.isArray(wC) && wC.length >= 200) market.ma200w = wC.slice(-200).reduce((a, c) => a + parseFloat(c[4]), 0) / 200;
+        if (Array.isArray(dC) && dC.length >= 200) market.ma200d = dC.slice(-200).reduce((a, c) => a + parseFloat(c[4]), 0) / 200;
+        if (Array.isArray(mC) && mC.length >= 16) market.rsiMonthly = computeRSI(mC.map(c => parseFloat(c[4])), 14);
+      } catch (e) {}
+
+      try {
+        const fng = await fetch('https://api.alternative.me/fng/?limit=1').then(r => r.json());
+        if (fng.data && fng.data[0]) market.fng = parseInt(fng.data[0].value, 10);
+      } catch (e) {}
+
+      market.lastUpdate = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+      icon.classList.remove('animate-spin-fast');
+      renderAll();
+      if (manual) showToast(ok ? 'Cotações atualizadas ao vivo!' : 'Modo offline — usando cache.');
+    }
+
+    async function fetchMempoolFees(notify = false) {
+      try {
+        const r = await fetch('https://mempool.space/api/v1/fees/recommended').then(x => x.json());
+        if (r.fastestFee) {
+          market.mempool = r;
+          market.mempoolTime = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+          renderMempoolUI();
+          document.getElementById('utxo-rate').value = r.hourFee;
+          calcUtxoConsolidation();
+          if (notify) showToast(`Mempool atualizada: ${r.halfHourFee} sat/vB`);
+        }
+      } catch (e) { if (notify) showToast('Erro ao consultar mempool.space', 'warn'); }
+    }
+
+    function computeRSI(closes, period = 14) {
+      let g = 0, l = 0;
+      for (let i = 1; i <= period; i++) { const d = closes[i] - closes[i - 1]; if (d >= 0) g += d; else l -= d; }
+      let ag = g / period, al = l / period;
+      for (let i = period + 1; i < closes.length; i++) {
+        const d = closes[i] - closes[i - 1];
+        ag = (ag * (period - 1) + (d > 0 ? d : 0)) / period;
+        al = (al * (period - 1) + (d < 0 ? -d : 0)) / period;
+      }
+      return al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+    }
+
+    // =========================================================================
+    // 6. FORMATADORES & RENDERIZAÇÃO GERAL
+    // =========================================================================
+    const fmtBRL = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+    const fmtUSD = v => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: v >= 1000 ? 0 : 2 }).format(v || 0);
+    const fmtSats = s => new Intl.NumberFormat('pt-BR').format(Math.round(s || 0)) + ' sats';
+    const fmtBTC = b => (Number(b) || 0).toFixed(8) + ' BTC';
+    const fmtDateBR = iso => { if (!iso) return '—'; const [y,m,d] = iso.split('-'); return `${d}/${m}/${y}`; };
+
+    function showToast(msg, type = 'ok') {
+      const c = document.getElementById('toast-container');
+      const t = document.createElement('div');
+      const cls = type === 'err' ? 'bg-red-950/95 border-red-500/40 text-red-200'
+        : type === 'warn' ? 'bg-amber-950/95 border-amber-500/40 text-amber-200'
+        : 'bg-[#121216]/95 border-emerald/40 text-emerald';
+      t.className = `pointer-events-auto border ${cls} px-4 py-2.5 rounded-2xl shadow-xl text-xs font-bold backdrop-blur-md`;
+      t.textContent = msg; c.appendChild(t);
+      setTimeout(() => t.remove(), 2600);
+    }
+
+    function getActiveAportes() {
+      const base = isDecoySession ? DECOY_APORTES : state.aportes;
+      return state.privacyFilter === 'Non-KYC' ? base.filter(a => a.privacy === 'Non-KYC') : base;
+    }
+
+    function computePortfolio() {
+      const list = [...getActiveAportes()].sort((a, b) => a.date.localeCompare(b.date));
+      let totalBtc = 0, totalSats = 0, totalBrl = 0;
+      list.forEach(a => { totalBtc += a.btc; totalSats += a.sats; totalBrl += a.brl; });
+      const valBrl = totalBtc * market.brl, valUsd = totalBtc * market.usd;
+      const avgBrl = totalBtc > 0 ? totalBrl / totalBtc : 0;
+      const pnlBrl = valBrl - totalBrl, pnlPct = totalBrl > 0 ? (pnlBrl / totalBrl) * 100 : 0;
+      const months = new Set(list.map(a => a.date.slice(0, 7)));
+      const monthlyBtcPace = list.length > 0 ? totalBtc / Math.max(1, months.size) : (1000 / market.brl);
+      return { list, totalBtc, totalSats, totalBrl, valBrl, valUsd, avgBrl, pnlBrl, pnlPct, streak: months.size, monthlyBtcPace };
+    }
+
+    function renderAll() {
+      document.getElementById('hdr-usd').textContent = fmtUSD(market.usd);
+      document.getElementById('hdr-brl').textContent = fmtBRL(market.brl);
+      document.getElementById('hdr-time').textContent = market.lastUpdate.slice(0, 5);
+      const hc = document.getElementById('hdr-chg');
+      hc.textContent = `${market.change24h >= 0 ? '+' : ''}${market.change24h.toFixed(1)}%`;
+      hc.className = `font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md ${market.change24h >= 0 ? 'bg-emerald/15 text-emerald' : 'bg-red-500/15 text-red-400'}`;
+
+      const hasSample = !isDecoySession && state.aportes.some(a => a.isSample);
+      document.getElementById('btn-clear-sample').classList.toggle('hidden', !hasSample);
+
+      const p = computePortfolio();
+      renderResumo(p);
+      renderThermometer();
+      renderAportesAndMetas(p);
+      renderConverterCards();
+      renderPurchasingPower();
+      renderAcademyProgress();
+      renderDictionary();
+      renderOpsec();
+      renderCofres(p);
+      renderMempoolUI();
+      applyDiscrete();
+    }
+
+    function renderResumo(p) {
+      document.getElementById('hero-btc').textContent = fmtBTC(p.totalBtc);
+      document.getElementById('hero-sats').textContent = fmtSats(p.totalSats);
+      document.getElementById('hero-brl').textContent = fmtBRL(p.valBrl);
+      document.getElementById('hero-usd').textContent = fmtUSD(p.valUsd);
+      document.getElementById('hero-avg-brl').textContent = fmtBRL(p.avgBrl);
+
+      const s = p.pnlBrl >= 0 ? '+' : '';
+      document.getElementById('hero-pnl-brl').textContent = `${s}${fmtBRL(p.pnlBrl)}`;
+      document.getElementById('hero-pnl-brl').className = `font-mono text-[11px] font-semibold sensitive block ${p.pnlBrl >= 0 ? 'text-emerald' : 'text-red-400'}`;
+      document.getElementById('hero-pnl-badge').textContent = `${s}${p.pnlPct.toFixed(1)}%`;
+      document.getElementById('hero-pnl-badge').className = `font-mono text-xs font-bold px-2 py-0.5 rounded-lg ${p.pnlBrl >= 0 ? 'bg-emerald/15 text-emerald' : 'bg-red-500/15 text-red-400'}`;
+
+      document.getElementById('dash-streak').textContent = `${p.streak} ${p.streak === 1 ? 'mês' : 'meses'}`;
+      document.getElementById('dash-last-buy').textContent = p.list.length ? `Último: ${fmtDateBR(p.list[p.list.length - 1].date)}` : 'Sem aportes';
+
+      const dEl = document.getElementById('dash-discount');
+      if (p.avgBrl === 0) { dEl.textContent = 'Faça seu 1º aporte'; dEl.className = 'text-xs font-bold text-zinc-400 mt-1'; }
+      else if (market.brl <= p.avgBrl) {
+        dEl.textContent = `Zona de Desconto (-${((p.avgBrl - market.brl) / p.avgBrl * 100).toFixed(1)}%)`;
+        dEl.className = 'text-xs font-bold text-emerald mt-1 leading-snug';
+      } else {
+        dEl.textContent = `Acima do PM (+${((market.brl - p.avgBrl) / p.avgBrl * 100).toFixed(1)}%)`;
+        dEl.className = 'text-xs font-bold text-btc mt-1 leading-snug';
+      }
+
+      renderDashChart(p);
+      runWhatIf();
+    }
+
+    function renderDashChart(p) {
+      const ctx = document.getElementById('dashChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+      const labels = [], valS = [], invS = [], satS = [], pmS = [], spotS = [];
+      let ab = 0, ai = 0;
+      p.list.forEach(a => {
+        ab += a.btc; ai += a.brl;
+        labels.push(fmtDateBR(a.date).slice(0, 5));
+        valS.push(Math.round(ab * a.price)); invS.push(Math.round(ai));
+        satS.push(Math.round(ab * SATS_PER_BTC));
+        pmS.push(Math.round(ai / ab)); spotS.push(Math.round(a.price));
+      });
+      if (p.list.length) {
+        labels.push('Hoje');
+        valS.push(Math.round(ab * market.brl)); invS.push(Math.round(ai));
+        satS.push(Math.round(ab * SATS_PER_BTC));
+        pmS.push(Math.round(ai / ab)); spotS.push(Math.round(market.brl));
+      }
+      if (dashChartObj) dashChartObj.destroy();
+      const m = state.dashChartMode;
+      const datasets = m === 'brl' ? [
+        { label: 'Patrimônio (R$)', data: valS, borderColor: '#F7931A', backgroundColor: 'rgba(247,147,26,0.14)', fill: true, tension: 0.3, borderWidth: 2.5, pointRadius: 2 },
+        { label: 'Investido (R$)', data: invS, borderColor: '#71717A', borderDash: [4, 4], tension: 0.2, borderWidth: 1.8, pointRadius: 0 }
+      ] : m === 'sats' ? [
+        { label: 'Acúmulo (Sats)', data: satS, borderColor: '#10B981', backgroundColor: 'rgba(16,185,129,0.14)', fill: true, stepped: 'before', borderWidth: 2.5, pointRadius: 2 }
+      ] : [
+        { label: 'Preço Spot (R$)', data: spotS, borderColor: '#F7931A', tension: 0.3, borderWidth: 2.5, pointRadius: 2 },
+        { label: 'Seu Preço Médio (R$)', data: pmS, borderColor: '#3B82F6', borderDash: [5, 5], tension: 0.2, borderWidth: 2, pointRadius: 0 }
+      ];
+
+      dashChartObj = new Chart(ctx, {
+        type: 'line', data: { labels, datasets },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#A1A1AA', boxWidth: 10, font: { size: 10 } } } }, scales: { x: { grid: { display: false }, ticks: { color: '#71717A', font: { size: 9 } } }, y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#71717A', font: { family: 'JetBrains Mono', size: 9 } } } } }
+      });
+    }
+
+    function runWhatIf() {
+      const addBrl = parseFloat(document.getElementById('whatif-brl').value) || 0;
+      const p = computePortfolio();
+      const addBtc = market.brl > 0 ? addBrl / market.brl : 0;
+      const newBtc = p.totalBtc + addBtc;
+      const newAvg = newBtc > 0 ? (p.totalBrl + addBrl) / newBtc : market.brl;
+      const diff = p.avgBrl > 0 ? ((newAvg - p.avgBrl) / p.avgBrl) * 100 : 0;
+      const days = p.monthlyBtcPace > 0 ? Math.round((addBtc / p.monthlyBtcPace) * 30.4) : 0;
+
+      document.getElementById('whatif-result').innerHTML = `
+        <div class="bg-oled border border-borderDark rounded-xl p-2.5">
+          <span class="text-[10px] text-zinc-500 block">Novo Preço Médio</span>
+          <span class="font-mono text-xs font-bold text-white sensitive">${fmtBRL(newAvg)}</span>
+          <span class="font-mono text-[10px] block ${diff <= 0 ? 'text-emerald' : 'text-amber-400'}">${diff <= 0 ? '' : '+'}${diff.toFixed(2)}%</span>
+        </div>
+        <div class="bg-oled border border-borderDark rounded-xl p-2.5">
+          <span class="text-[10px] text-zinc-500 block">Antecipa Meta</span>
+          <span class="font-mono text-xs font-bold text-btc">+${days} dias</span>
+          <span class="font-mono text-[10px] text-zinc-400 block">+${fmtSats(addBtc * SATS_PER_BTC)}</span>
+        </div>`;
+    }
+
+    // =========================================================================
+    // 7. TERMÔMETRO DO BITCOIN (8 INDICADORES INTERATIVOS + GRÁFICO LOG)
+    // =========================================================================
+    function getThermoIndicators() {
+      const p = market.usd, ma200w = market.ma200w, mayer = market.ma200d > 0 ? p / market.ma200d : 1.1;
+      const realized = ma200w * 1.06, mvrv = p / realized;
+      const sopr = Math.max(0.75, Math.min(1.3, 0.90 + (mvrv - 0.9) * 0.16));
+      const supProf = Math.max(30, Math.min(99.5, 48 + (mvrv - 1.0) * 34));
+      const clamp = v => Math.max(-2, Math.min(2, v));
+
+      const items = [
+        { k: 'ma200w', n: '200W MA', v: fmtUSD(ma200w), s: clamp((1.35 - p / ma200w) * 2.5) },
+        { k: 'fng', n: 'FEAR & GREED', v: `${market.fng}`, s: clamp((50 - market.fng) / 22), vc: market.fng <= 25 ? 'text-red-400' : '' },
+        { k: 'rsi1m', n: 'RSI MENSAL BTC/USD', v: market.rsiMonthly.toFixed(1), s: clamp((58 - market.rsiMonthly) / 16) },
+        { k: 'mayer', n: 'MAYER MULTIPLE', v: mayer.toFixed(2) + 'x', s: clamp((1.35 - mayer) * 2.2) },
+        { k: 'mvrv', n: 'MVRV RATIO', v: mvrv.toFixed(3), s: clamp((1.75 - mvrv) * 1.6) },
+        { k: 'realized', n: 'REALIZED PRICE', v: fmtUSD(realized), s: clamp((1.35 - p / realized) * 2.4) },
+        { k: 'sopr', n: 'SOPR', v: sopr.toFixed(4), s: clamp((1.03 - sopr) * 10) },
+        { k: 'supplyProfit', n: '% SUPPLY EM LUCRO', v: supProf.toFixed(1) + '%', s: clamp((70 - supProf) / 18) }
+      ];
+
+      const active = items.filter(i => state.activeIndicators[i.k]);
+      const score = active.length ? active.reduce((a, b) => a + b.s, 0) / active.length : 0;
+      return { items, score, activeCount: active.length };
+    }
+
+    function signalStyle(s) {
+      if (s >= 1.1) return { lbl: 'COMPRA FORTE', ban: 'border-emerald/60 bg-emerald/10 text-emerald', bdg: 'bg-emerald/20 text-emerald' };
+      if (s >= 0.4) return { lbl: 'COMPRA', ban: 'border-emerald/40 bg-emerald/10 text-emerald', bdg: 'bg-emerald/15 text-emerald' };
+      if (s > -0.4) return { lbl: 'NEUTRO', ban: 'border-amber-500/40 bg-amber-500/10 text-amber-300', bdg: 'bg-amber-500/15 text-amber-300' };
+      if (s > -1.1) return { lbl: 'CAUTELA', ban: 'border-orange-500/40 bg-orange-500/10 text-orange-400', bdg: 'bg-orange-500/20 text-orange-400' };
+      return { lbl: 'VENDA', ban: 'border-red-500/60 bg-red-500/10 text-red-400', bdg: 'bg-red-500/20 text-red-400' };
+    }
+
+    function toggleInd(k) { state.activeIndicators[k] = !state.activeIndicators[k]; saveState(); renderThermometer(); }
+    function setThermoRange(r) {
+      state.thermoRange = r;
+      document.querySelectorAll('.tr-btn').forEach(b => {
+        b.className = b.dataset.range === r
+          ? 'tr-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-purpleAccent/20 border border-purpleAccent text-purpleAccent'
+          : 'tr-btn flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-oled border border-borderDark text-zinc-400';
+      });
+      renderThermoChart();
+    }
+
+    function renderThermometer() {
+      const td = getThermoIndicators();
+      const st = signalStyle(td.score);
+      const sign = td.score >= 0 ? '+' : '';
+      const pct = Math.max(1, Math.min(99, Math.round(50 + td.score * 26)));
+
+      document.getElementById('thermo-usd').textContent = fmtUSD(market.usd);
+      document.getElementById('thermo-brl').textContent = fmtBRL(market.brl);
+      document.getElementById('thermo-chg').textContent = `${market.change24h >= 0 ? '+' : ''}${market.change24h.toFixed(2)}%`;
+      document.getElementById('thermo-banner').className = `flex-1 rounded-2xl p-4 border-2 text-center transition-all ${st.ban}`;
+      document.getElementById('thermo-banner-title').textContent = `SINAL: ${st.lbl} (score: ${sign}${td.score.toFixed(2)})`;
+      document.getElementById('thermo-banner-sub').textContent = td.score >= 0
+        ? `Sinal de compra mais forte que ${pct}% dos dias da história`
+        : `Zona de aquecimento — acima de ${100 - pct}% dos dias da história`;
+
+      document.getElementById('thermo-active-count').textContent = `${td.activeCount}/8 ativos`;
+      document.getElementById('thermo-grid').innerHTML = td.items.map(i => {
+        const on = state.activeIndicators[i.k];
+        const is = signalStyle(i.s);
+        return `<button onclick="toggleInd('${i.k}')" class="rounded-2xl p-3.5 border text-center transition active:scale-95 ${on ? 'bg-card border-borderDark' : 'bg-oled/50 border-borderDark/40 opacity-40'}">
+          <div class="text-[9px] font-semibold text-zinc-400 uppercase tracking-wider truncate">${i.n}</div>
+          <div class="font-mono text-base font-extrabold my-1 ${i.vc || 'text-white'}">${i.v}</div>
+          <span class="inline-block text-[9px] font-extrabold px-2 py-0.5 rounded-md ${is.bdg}">${is.lbl}</span>
+        </button>`;
+      }).join('');
+      document.getElementById('thermo-time').textContent = `Última: ${market.lastUpdate}`;
+      renderThermoChart();
+    }
+
+    function renderThermoChart() {
+      const ctx = document.getElementById('thermoChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+      const td = getThermoIndicators();
+      const series = [...HIST_BTC_USD, [new Date().toISOString().slice(0, 7), market.usd]];
+      const w = td.activeCount / 8;
+
+      let pts = series.map((item, idx) => {
+        const trend = 10 * Math.pow(1.42, idx * 0.52);
+        let sc = Math.max(-1.95, Math.min(1.95, Math.log10(trend / item[1]) * 2.1)) * (0.7 + w * 0.3);
+        if (idx === series.length - 1) sc = td.score;
+        return { ym: item[0], p: item[1], sc: Number(sc.toFixed(2)) };
+      });
+      if (state.thermoRange !== 'MAX') {
+        const cut = `${new Date().getFullYear() - parseInt(state.thermoRange)}-01`;
+        pts = pts.filter(x => x.ym >= cut);
+      }
+      if (thermoChartObj) thermoChartObj.destroy();
+
+      thermoChartObj = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: pts.map(x => x.ym),
+          datasets: [
+            { label: 'Score (+2/-2)', data: pts.map(x => x.sc), yAxisID: 'yS', borderColor: '#A855F7', borderWidth: 2, tension: 0.25, pointRadius: 0 },
+            { label: 'BTC (USD)', data: pts.map(x => x.p), yAxisID: 'yP', borderColor: '#F7931A', borderWidth: 2, tension: 0.25, pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#CBD5E1', boxWidth: 10, font: { size: 10 } } } },
+          scales: {
+            x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#71717A', maxTicksLimit: 5, font: { size: 9 } } },
+            yS: { position: 'left', min: -2, max: 2, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#A855F7', stepSize: 1, font: { size: 9 } } },
+            yP: { type: 'logarithmic', position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#F7931A', font: { size: 9 }, callback: v => [10, 100, 1000, 10000, 100000].includes(v) ? '$' + (v >= 1000 ? v / 1000 + 'k' : v) : '' } }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 8. APORTES, METAS, SAT CONVERTER & SIMULADOR DCA
+    // =========================================================================
+    function renderAportesAndMetas(p) {
+      const rev = [...p.list].reverse();
+      const routes = {};
+      rev.forEach(a => {
+        if (!routes[a.route]) routes[a.route] = { brl: 0, btc: 0, fee: 0, n: 0 };
+        routes[a.route].brl += a.brl; routes[a.route].btc += a.btc; routes[a.route].fee += (a.fee || 0); routes[a.route].n++;
+      });
+      document.getElementById('route-comparator-list').innerHTML = Object.entries(routes).map(([k, r]) => {
+        const pm = r.btc > 0 ? r.brl / r.btc : 0;
+        const spr = pm > 0 ? Math.round(SATS_PER_BTC / pm) : 0;
+        return `<div class="bg-oled border border-borderDark rounded-2xl p-3 flex justify-between text-xs">
+          <div><span class="font-bold text-white block">${k}</span><span class="text-[10px] text-zinc-400">Taxa média: ${(r.fee / r.n).toFixed(2)}% • ${r.n}x</span></div>
+          <div class="text-right"><span class="font-mono font-bold text-btc block">${spr} sats / R$1</span><span class="font-mono text-[10px] text-zinc-500">PM: ${fmtBRL(pm)}</span></div>
+        </div>`;
+      }).join('') || '<p class="text-xs text-zinc-500">Sem aportes registrados.</p>';
+
+      document.getElementById('aportes-list').innerHTML = rev.map(a => `
+        <div class="bg-card border border-borderDark rounded-2xl p-3.5 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="font-mono text-xs font-bold text-btc sensitive">+${fmtSats(a.sats)}</span>
+              <span class="text-[9px] font-bold px-1.5 py-0.5 rounded ${a.privacy === 'Non-KYC' ? 'bg-emerald/15 text-emerald' : 'bg-amber-500/15 text-amber-400'}">${a.privacy === 'Non-KYC' ? '🥷 Não-KYC' : '🪪 KYC'}</span>
+            </div>
+            <div class="text-[11px] text-zinc-300 mt-1 truncate">${a.route} → <span class="text-zinc-400">${a.vault}</span></div>
+            <div class="font-mono text-[10px] text-zinc-500 mt-0.5">${fmtDateBR(a.date)} • <span class="sensitive">${fmtBRL(a.brl)}</span> (taxa ${a.fee || 0}%)</div>
+          </div>
+          ${!isDecoySession ? `<button onclick="deleteAporte('${a.id}')" class="p-2 rounded-xl bg-oled text-zinc-500 hover:text-red-400 text-xs">🗑️</button>` : ''}
+        </div>
+      `).join('');
+
+      document.getElementById('goals-list').innerHTML = [...state.goals].sort((a, b) => a.targetBtc - b.targetBtc).map(g => {
+        const pct = Math.min(100, (p.totalBtc / g.targetBtc) * 100);
+        const rem = Math.max(0, g.targetBtc - p.totalBtc);
+        const mLeft = p.monthlyBtcPace > 0 ? Math.ceil(rem / p.monthlyBtcPace) : null;
+        return `<div class="bg-card border ${pct >= 100 ? 'border-emerald/50' : 'border-borderDark'} rounded-2xl p-4 space-y-2">
+          <div class="flex justify-between items-start">
+            <div><span class="font-mono text-[10px] text-btc">${fmtSats(g.targetBtc * SATS_PER_BTC)}</span><h4 class="text-sm font-bold text-white">${g.title}</h4></div>
+            <button onclick="deleteGoal('${g.id}')" class="text-zinc-500 text-xs">✕</button>
+          </div>
+          <div class="w-full h-2.5 bg-oled rounded-full overflow-hidden border border-borderDark"><div class="h-full ${pct >= 100 ? 'bg-emerald' : 'bg-btc'} rounded-full" style="width:${pct}%"></div></div>
+          <div class="flex justify-between text-[11px] font-mono text-zinc-400"><span>${pct.toFixed(1)}%</span><span>${rem <= 0 ? 'Concluída! 🎉' : mLeft ? `~${mLeft} meses` : '—'}</span></div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderConverterCards() {
+      document.getElementById('conv-card-brl').textContent = fmtBRL(market.brl);
+      document.getElementById('conv-card-usd').textContent = fmtUSD(market.usd);
+      document.getElementById('conv-card-mcap').textContent = `$ ${((market.usd * 19.95e6) / 1e12).toFixed(2)}T`;
+    }
+
+    function convertFrom(src) {
+      let btc = 0;
+      if (src === 'sats') btc = (parseFloat(document.getElementById('conv-sats').value) || 0) / SATS_PER_BTC;
+      if (src === 'btc') btc = parseFloat(document.getElementById('conv-btc').value) || 0;
+      if (src === 'brl') btc = (parseFloat(document.getElementById('conv-brl').value) || 0) / market.brl;
+      if (src === 'usd') btc = (parseFloat(document.getElementById('conv-usd').value) || 0) / market.usd;
+      if (src !== 'sats') document.getElementById('conv-sats').value = btc ? Math.round(btc * SATS_PER_BTC) : '';
+      if (src !== 'btc') document.getElementById('conv-btc').value = btc ? btc.toFixed(8) : '';
+      if (src !== 'brl') document.getElementById('conv-brl').value = btc ? (btc * market.brl).toFixed(2) : '';
+      if (src !== 'usd') document.getElementById('conv-usd').value = btc ? (btc * market.usd).toFixed(2) : '';
+    }
+
+    function renderPurchasingPower() {
+      document.getElementById('purchasing-power-list').innerHTML = state.ppItems.map(it => {
+        const sats = Math.round((it.brl / market.brl) * SATS_PER_BTC);
+        return `<div class="py-2.5 flex items-center justify-between text-xs">
+          <span class="font-medium text-zinc-200">${it.name}</span>
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-zinc-400">${fmtBRL(it.brl)}</span>
+            <span class="font-mono font-bold text-btc">${fmtSats(sats)}</span>
+            <button onclick="removePPItem('${it.id}')" class="text-zinc-500 hover:text-red-400">✕</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    function addPPItem(e) {
+      e.preventDefault();
+      const name = document.getElementById('pp-name').value.trim();
+      const brl = parseFloat(document.getElementById('pp-brl').value);
+      if (name && brl > 0) { state.ppItems.push({ id: 'pp_' + Date.now(), name, brl }); saveState(); document.getElementById('pp-name').value = ''; document.getElementById('pp-brl').value = ''; renderPurchasingPower(); }
+    }
+    function removePPItem(id) { state.ppItems = state.ppItems.filter(x => x.id !== id); saveState(); renderPurchasingPower(); }
+
+    function setDcaSimCurr(c) {
+      dcaSimCurr = c;
+      document.getElementById('dsim-brl').className = c === 'BRL' ? 'py-1.5 rounded-lg text-xs font-bold bg-btc text-black' : 'py-1.5 rounded-lg text-xs font-bold text-zinc-400';
+      document.getElementById('dsim-usd').className = c === 'USD' ? 'py-1.5 rounded-lg text-xs font-bold bg-btc text-black' : 'py-1.5 rounded-lg text-xs font-bold text-zinc-400';
+    }
+    function toggleDcaBench(b) {
+      if (dcaBenches.has(b)) dcaBenches.delete(b); else dcaBenches.add(b);
+      document.querySelectorAll('.dbench-btn').forEach(btn => {
+        const on = dcaBenches.has(btn.dataset.b);
+        btn.className = on ? 'dbench-btn px-2.5 py-1 rounded-full text-[11px] font-bold border border-btc bg-btc/15 text-white' : 'dbench-btn px-2.5 py-1 rounded-full text-[11px] font-bold border border-borderDark bg-oled text-zinc-400';
+      });
+    }
+    function runHistoricalDcaSim() {
+      const amount = parseFloat(document.getElementById('dsim-amount').value) || 1000;
+      const startY = parseInt(document.getElementById('dsim-year').value);
+      const startM = parseInt(document.getElementById('dsim-month').value);
+      const now = new Date();
+      const totalMonths = Math.max(1, (now.getFullYear() - startY) * 12 + (now.getMonth() + 1 - startM));
+      const usdBrl = market.brl / market.usd;
+      const benchCagr = { SP500: 0.11, OURO: 0.10, QQQ: 0.16, IBOV: 0.08, POUP: 0.065 };
+      const benchColor = { SP500: '#10B981', OURO: '#EAB308', QQQ: '#3B82F6', IBOV: '#A855F7', POUP: '#94A3B8' };
+
+      const labels = [], btcCurve = [], bCurves = {}, bAcc = {};
+      dcaBenches.forEach(b => { bCurves[b] = []; bAcc[b] = 0; });
+      let accBtc = 0, totalInv = 0;
+
+      for (let m = 0; m < totalMonths; m++) {
+        const d = new Date(startY, startM - 1 + m, 1);
+        const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        let pxUsd = market.usd;
+        for (let i = HIST_BTC_USD.length - 1; i >= 0; i--) { if (HIST_BTC_USD[i][0] <= ym) { pxUsd = HIST_BTC_USD[i][1]; break; } }
+        const px = dcaSimCurr === 'BRL' ? pxUsd * usdBrl : pxUsd;
+        accBtc += amount / px; totalInv += amount;
+        dcaBenches.forEach(b => { bAcc[b] = (bAcc[b] + amount) * (1 + (Math.pow(1 + benchCagr[b], 1 / 12) - 1)); });
+        if (m % Math.max(1, Math.floor(totalMonths / 24)) === 0 || m === totalMonths - 1) {
+          labels.push(ym); btcCurve.push(Math.round(accBtc * px));
+          dcaBenches.forEach(b => bCurves[b].push(Math.round(bAcc[b])));
+        }
+      }
+      const finalVal = accBtc * (dcaSimCurr === 'BRL' ? market.brl : market.usd);
+      const roi = ((finalVal - totalInv) / totalInv) * 100;
+      const fmt = dcaSimCurr === 'BRL' ? fmtBRL : fmtUSD;
+      document.getElementById('dsim-out-inv').textContent = fmt(totalInv);
+      document.getElementById('dsim-out-val').textContent = fmt(finalVal);
+      document.getElementById('dsim-out-roi').textContent = `${roi >= 0 ? '+' : ''}${roi.toFixed(1)}%`;
+      document.getElementById('dsim-out-sats').textContent = fmtSats(accBtc * SATS_PER_BTC);
+      document.getElementById('dsim-results').classList.remove('hidden');
+
+      const datasets = [{ label: 'Bitcoin DCA', data: btcCurve, borderColor: '#F7931A', backgroundColor: 'rgba(247,147,26,0.12)', fill: true, borderWidth: 2.5, pointRadius: 0, tension: 0.25 }];
+      dcaBenches.forEach(b => datasets.push({ label: b, data: bCurves[b], borderColor: benchColor[b], borderWidth: 1.8, pointRadius: 0, tension: 0.2 }));
+      if (dcaSimChartObj) dcaSimChartObj.destroy();
+      dcaSimChartObj = new Chart(document.getElementById('dcaSimChart'), {
+        type: 'line', data: { labels, datasets },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#CBD5E1', boxWidth: 10, font: { size: 10 } } } }, scales: { x: { grid: { display: false }, ticks: { color: '#71717A', maxTicksLimit: 5, font: { size: 9 } } }, y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#71717A', font: { size: 9 } } } } }
+      });
+    }
+
+    // =========================================================================
+    // 9. ACADEMIA INTERATIVA (MÓDULOS A, B, C, D + DICIONÁRIO + OPSEC)
+    // =========================================================================
+    function openAcadView(title, html, pushFn = null) {
+      if (pushFn) academyStack.push(pushFn);
+      document.getElementById('acad-modal-title').textContent = title;
+      document.getElementById('acad-modal-body').innerHTML = html;
+      document.getElementById('acad-back-btn').classList.toggle('hidden', academyStack.length <= 1);
+      openModal('modal-academy');
+      document.getElementById('acad-modal-body').scrollTop = 0;
+    }
+    function academyGoBack() {
+      academyStack.pop();
+      const prev = academyStack.pop();
+      if (prev) prev();
+    }
+
+    function toggleAcadCheck(key) {
+      state.acadChecks[key] = !state.acadChecks[key];
+      saveState(); renderAcademyProgress();
+    }
+
+    function renderAcademyProgress() {
+      const done = Object.values(state.acadChecks).filter(Boolean).length;
+      const total = 45; // total aproximado de passos nos 4 módulos
+      const pct = Math.min(100, Math.round((done / total) * 100));
+      document.getElementById('acad-progress-pct').textContent = `${pct}% (${done} passos)`;
+      document.getElementById('acad-progress-bar').style.width = `${pct}%`;
+    }
+
+    function renderLinksBox(officialUrl, query) {
+      return `
+        <div class="bg-oled border border-borderDark rounded-2xl p-3 space-y-2">
+          <span class="text-[10px] font-bold uppercase text-zinc-400 block">🔗 Links Oficiais & Tutoriais em Vídeo</span>
+          <div class="grid grid-cols-2 gap-1.5">
+            <a href="${officialUrl}" target="_blank" rel="noopener" class="py-2 px-2.5 rounded-xl bg-card border border-borderDark text-center font-bold text-white text-[11px]">🌐 Site Oficial</a>
+            <a href="https://btcsessions.ca/learn" target="_blank" rel="noopener" class="py-2 px-2.5 rounded-xl bg-card border border-borderDark text-center font-bold text-btc text-[11px]">📚 Guia BTC Sessions</a>
+            <a href="${ytBtcheiros(query)}" target="_blank" rel="noopener" class="py-2 px-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-center font-bold text-red-300 text-[11px]">▶ Bitcoinheiros</a>
+            <a href="${ytBtcSessions(query)}" target="_blank" rel="noopener" class="py-2 px-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-center font-bold text-red-300 text-[11px]">▶ BTC Sessions</a>
+          </div>
+        </div>`;
+    }
+
+    // --- MÓDULO A: AUTO-CUSTÓDIA ---
+    function openModuleCustodia() {
+      academyStack = [];
+      const html = `
+        <div class="text-center py-2">
+          <div class="text-4xl mb-2">🔐</div>
+          <h4 class="text-lg font-extrabold text-white">Auto-Custódia Bitcoin</h4>
+          <p class="text-zinc-400 mt-1">8 wallets • 3 níveis • Progresso salvo localmente</p>
+        </div>
+        <button onclick="openCustodiaQuiz(1)" class="w-full p-4 rounded-2xl bg-oled border border-btc/50 text-left space-y-1 active:scale-98">
+          <div class="text-sm font-extrabold text-btc">🧭 Me guie</div>
+          <div class="text-xs text-zinc-400">Responda 3 perguntas e descubra a carteira ideal para o seu perfil</div>
+        </button>
+        <button onclick="openCustodiaWalletList()" class="w-full p-4 rounded-2xl bg-oled border border-borderDark text-left space-y-1 active:scale-98">
+          <div class="text-sm font-extrabold text-white">💼 Escolher carteira</div>
+          <div class="text-xs text-zinc-400">Já sabe o que quer? Vá direto ao tutorial passo a passo</div>
+        </button>`;
+      openAcadView('Auto-Custódia Bitcoin', html, openModuleCustodia);
+    }
+
+    let cQuiz = {};
+    function openCustodiaQuiz(step, ans) {
+      if (step === 1) cQuiz = {};
+      if (step === 2) cQuiz.val = ans;
+      if (step === 3) cQuiz.dev = ans;
+      if (step === 4) {
+        cQuiz.exp = ans;
+        let recId = 'bluewallet', reason = 'Ideal para primeiros satoshis no celular com código aberto.';
+        if (cQuiz.val === 'high') { recId = cQuiz.dev === 'mobile' ? 'nunchuk' : 'sparrow'; reason = 'Para patrimônio/herança, recomenda-se Multisig 2-de-3 com hardware air-gapped.'; }
+        else if (cQuiz.val === 'med') { recId = cQuiz.exp === 'adv' ? 'krux' : 'jade'; reason = 'Valor significativo exige Hardware Wallet Air-Gapped (QR Code) + Passphrase.'; }
+        else if (cQuiz.dev === 'pc') { recId = 'sparrow'; reason = 'A Sparrow Wallet é a carteira desktop mais completa e educativa.'; }
+        const w = WALLETS_DB.find(x => x.id === recId);
+        const html = `
+          <div class="bg-emerald/10 border border-emerald/40 rounded-2xl p-4 space-y-2">
+            <span class="text-[10px] font-bold uppercase text-emerald">Recomendação Personalizada</span>
+            <h4 class="text-base font-extrabold text-white">${w.name} (${w.type})</h4>
+            <p class="text-zinc-300">${reason}</p>
+            <button onclick="openWalletTutorial('${w.id}', 0)" class="w-full py-2.5 mt-2 rounded-xl bg-btc text-black font-extrabold text-xs">Abrir Tutorial da ${w.name} →</button>
+          </div>
+          <button onclick="openCustodiaWalletList()" class="w-full py-2.5 rounded-xl bg-oled border border-borderDark text-zinc-300 font-bold">Ver todas as 8 carteiras</button>`;
+        openAcadView('Seu Caminho Ideal', html, () => openCustodiaQuiz(4, ans));
+        return;
+      }
+
+      const qs = {
+        1: { q: '1/3 • Quanto Bitcoin você quer proteger?', opts: [['low', 'Primeiros sats', 'Começando com valores pequenos'], ['med', 'Valor significativo', 'Já me preocupo em perder'], ['high', 'Patrimônio / Herança', 'Preciso da máxima segurança possível']] },
+        2: { q: '2/3 • Prefere usar celular ou computador?', opts: [['mobile', 'Celular', 'iOS ou Android'], ['pc', 'Computador', 'Windows, Mac ou Linux']] },
+        3: { q: '3/3 • Qual seu nível de experiência?', opts: [['beg', 'Iniciante', 'Quero algo simples e direto'], ['adv', 'Intermediário / Avançado', 'Topa Hardware DIY Air-Gapped / Multisig']] }
+      };
+      const cur = qs[step];
+      const html = `
+        <h4 class="text-sm font-extrabold text-white">${cur.q}</h4>
+        <div class="space-y-2.5">
+          ${cur.opts.map(o => `<button onclick="openCustodiaQuiz(${step + 1}, '${o[0]}')" class="w-full p-3.5 rounded-2xl bg-oled border border-borderDark text-left active:border-btc">
+            <div class="font-bold text-white text-sm">${o[1]}</div>
+            <div class="text-[11px] text-zinc-400 mt-0.5">${o[2]}</div>
+          </button>`).join('')}
+        </div>`;
+      openAcadView('Quiz Auto-Custódia', html, () => openCustodiaQuiz(step));
+    }
+
+    function openCustodiaWalletList() {
+      const groups = ['Custódia Simples', 'Passphrase', 'Multisig'];
+      const html = groups.map(g => {
+        const ws = WALLETS_DB.filter(w => w.levels.includes(g));
+        return `<div class="space-y-2">
+          <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-btc/15 text-btc">${g}</span>
+          ${ws.map(w => `<button onclick="openWalletTutorial('${w.id}', 0)" class="w-full p-3.5 rounded-2xl bg-oled border border-borderDark text-left active:border-btc space-y-1">
+            <div class="flex justify-between items-center"><span class="font-extrabold text-white text-sm">${w.name}</span><span class="text-[9px] font-mono text-zinc-400">${w.type}</span></div>
+            <p class="text-[11px] text-zinc-400">${w.desc}</p>
+          </button>`).join('')}
+        </div>`;
+      }).join('');
+      openAcadView('Escolher Carteira', html, openCustodiaWalletList);
+    }
+
+    function openWalletTutorial(wId, stepIdx = 0) {
+      const w = WALLETS_DB.find(x => x.id === wId);
+      if (!w) return;
+      const key = `w_${w.id}_${stepIdx}`;
+      const checked = !!state.acadChecks[key];
+      const html = `
+        ${w.warn ? `<div class="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3 text-[11px] text-amber-300">${w.warn}</div>` : ''}
+        <div class="bg-oled border border-borderDark rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="w-7 h-7 rounded-full bg-btc text-black font-extrabold flex items-center justify-center text-xs">${stepIdx + 1}</span>
+            <span class="font-mono text-[10px] text-zinc-400">Passo ${stepIdx + 1} de ${w.steps.length}</span>
+          </div>
+          <p class="text-sm text-zinc-100 leading-relaxed">${w.steps[stepIdx]}</p>
+          <label class="flex items-center gap-2 pt-2 border-t border-borderDark cursor-pointer">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleAcadCheck('${key}')" class="w-4 h-4 accent-btc rounded" />
+            <span class="text-xs font-bold text-emerald">Marcar passo como concluído</span>
+          </label>
+        </div>
+        <div class="flex gap-2">
+          <button ${stepIdx === 0 ? 'disabled' : ''} onclick="openWalletTutorial('${w.id}', ${stepIdx - 1})" class="flex-1 py-2.5 rounded-xl bg-oled border border-borderDark font-bold text-xs ${stepIdx === 0 ? 'opacity-40' : 'text-white'}">← Anterior</button>
+          <button ${stepIdx >= w.steps.length - 1 ? 'disabled' : ''} onclick="openWalletTutorial('${w.id}', ${stepIdx + 1})" class="flex-1 py-2.5 rounded-xl bg-btc text-black font-extrabold text-xs ${stepIdx >= w.steps.length - 1 ? 'opacity-40' : ''}">Próximo →</button>
+        </div>
+        ${renderLinksBox(w.url, w.q)}`;
+      openAcadView(`Tutorial: ${w.name}`, html, stepIdx === 0 ? () => openWalletTutorial(wId, 0) : null);
+    }
+
+    // --- MÓDULO B: SEED PHRASE OFFLINE & SIMULADOR ---
+    let entropyBits = '';
+    function openModuleSeed() {
+      academyStack = [];
+      entropyBits = '';
+      const steps = [
+        { id: 'sd1', lv: 'INICIANTE', t: 'BIP-39: 12 palavras = 128 bits (segurança astronômica); 24 palavras = 256 bits. Nunca fotografe nem salve em nuvem.' },
+        { id: 'sd2', lv: 'INTERMEDIÁRIO', t: 'Gere entropia física offline com dados D6 (50 rolagens p/ 12 palavras, 99 p/ 24) na Krux, Jade ou Coldcard.' },
+        { id: 'sd3', lv: 'INTERMEDIÁRIO', t: 'Grave em aço inox 316L (resistente a fogo/água) e considere desenhar um SeedQR 21x21 para carregamento rápido.' },
+        { id: 'sd4', lv: 'AVANÇADO', t: 'Use Passphrase (25ª palavra / Tronco e Galhos) guardada separadamente ou estude Border Wallets para memorização visual.' }
+      ];
+      const html = `
+        <div class="space-y-2.5">
+          ${steps.map(s => `<label class="flex items-start gap-2.5 bg-oled border border-borderDark rounded-2xl p-3 cursor-pointer">
+            <input type="checkbox" ${state.acadChecks[s.id] ? 'checked' : ''} onchange="toggleAcadCheck('${s.id}')" class="mt-0.5 w-4 h-4 accent-btc rounded shrink-0" />
+            <div><span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-btc/15 text-btc">${s.lv}</span><p class="text-xs text-zinc-200 mt-1">${s.t}</p></div>
+          </label>`).join('')}
+        </div>
+        <div class="bg-oled border border-btc/40 rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-btc text-xs">🎲 Simulador Educativo de Entropia</span>
+            <button onclick="resetEntropy()" class="text-[10px] text-zinc-400 underline">Zerar</button>
+          </div>
+          <p class="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-2">⚠️ <strong>Apenas educativo:</strong> Para seeds reais, use dados físicos em dispositivo 100% offline/air-gapped.</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="rollEntropy('dice')" class="py-2 rounded-xl bg-card border border-borderDark font-bold text-white active:bg-btc active:text-black">🎲 Jogar Dado D6</button>
+            <button onclick="rollEntropy('coin')" class="py-2 rounded-xl bg-card border border-borderDark font-bold text-white active:bg-btc active:text-black">🪙 Cara / Coroa</button>
+          </div>
+          <div id="entropy-out" class="font-mono text-[10px] text-emerald break-all min-h-[36px] bg-card p-2 rounded-xl border border-borderDark">Bits (0/128): toque acima para simular...</div>
+        </div>
+        ${renderLinksBox('https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt', 'seed phrase offline dados aco')}`;
+      openAcadView('Seed Phrase Offline', html, openModuleSeed);
+    }
+    function rollEntropy(mode) {
+      if (entropyBits.length >= 128) return;
+      if (mode === 'coin') entropyBits += Math.random() < 0.5 ? '0' : '1';
+      else entropyBits += (Math.floor(Math.random() * 4)).toString(2).padStart(2, '0');
+      document.getElementById('entropy-out').textContent = `Bits (${entropyBits.length}/128): ${entropyBits}`;
+    }
+    function resetEntropy() { entropyBits = ''; document.getElementById('entropy-out').textContent = 'Bits (0/128): zerado.'; }
+
+    // --- MÓDULO C: RODE SEU NODE BITCOIN ---
+    function openModuleNode() {
+      academyStack = [];
+      const html = `
+        <div class="bg-oled border border-borderDark rounded-2xl p-3 space-y-2">
+          <h4 class="font-extrabold text-white text-xs">O que você precisa</h4>
+          <table class="w-full text-[11px] text-left">
+            <tr class="border-b border-borderDark text-btc"><th class="py-1">Item</th><th class="py-1">Requisito</th></tr>
+            <tr class="border-b border-borderDark/50"><td class="py-1.5 text-zinc-300">Computador</td><td class="py-1.5 text-zinc-400">Qualquer com 4 GB+ RAM</td></tr>
+            <tr class="border-b border-borderDark/50"><td class="py-1.5 text-zinc-300">SSD</td><td class="py-1.5 text-zinc-400">1 TB (Full) ou 30 GB (Prunado)</td></tr>
+            <tr class="border-b border-borderDark/50"><td class="py-1.5 text-zinc-300">Sistema</td><td class="py-1.5 text-zinc-400">Windows 10+, macOS, Linux</td></tr>
+            <tr><td class="py-1.5 text-zinc-300">Energia</td><td class="py-1.5 text-zinc-400">RPi 4 / Mini PC (~5W ≈ R$5-10/mês)</td></tr>
+          </table>
+        </div>
+        <div class="bg-oled border border-borderDark rounded-2xl p-3 text-[11px] space-y-1">
+          <span class="font-bold text-white block">🎨 Legenda de Cores no Sparrow Wallet:</span>
+          <div>🟡 <strong>Amarelo:</strong> Servidor Público (menor privacidade)</div>
+          <div>🟢 <strong>Verde:</strong> Seu Bitcoin Core / Knots local</div>
+          <div>🔵 <strong>Azul:</strong> Seu servidor Electrum privado (Umbrel/Start9 via Tor)</div>
+        </div>
+        <h4 class="font-bold text-white text-xs pt-1">Escolha sua Trilha de Instalação:</h4>
+        <div class="grid grid-cols-2 gap-2">
+          ${Object.entries(NODE_TRAILS).map(([k, v]) => `<button onclick="openNodeTrail('${k}', 0)" class="p-3 rounded-2xl bg-oled border border-borderDark text-left active:border-btc">
+            <div class="font-extrabold text-white text-xs">${v.name}</div>
+            <div class="text-[10px] text-btc mt-1">Ver passo a passo →</div>
+          </button>`).join('')}
+        </div>`;
+      openAcadView('Rode seu Node Bitcoin', html, openModuleNode);
+    }
+
+    function openNodeTrail(key, idx = 0) {
+      const tr = NODE_TRAILS[key];
+      const ck = `nd_${key}_${idx}`;
+      const html = `
+        <div class="bg-oled border border-borderDark rounded-2xl p-4 space-y-3">
+          <div class="flex justify-between items-center">
+            <span class="w-7 h-7 rounded-full bg-btc text-black font-extrabold flex items-center justify-center text-xs">${idx + 1}</span>
+            <span class="font-mono text-[10px] text-zinc-400">Passo ${idx + 1} de ${tr.steps.length}</span>
+          </div>
+          <p class="text-sm text-zinc-100 leading-relaxed">${tr.steps[idx]}</p>
+          <label class="flex items-center gap-2 pt-2 border-t border-borderDark cursor-pointer">
+            <input type="checkbox" ${state.acadChecks[ck] ? 'checked' : ''} onchange="toggleAcadCheck('${ck}')" class="w-4 h-4 accent-btc rounded" />
+            <span class="text-xs font-bold text-emerald">Concluído</span>
+          </label>
+        </div>
+        <div class="flex gap-2">
+          <button ${idx === 0 ? 'disabled' : ''} onclick="openNodeTrail('${key}', ${idx - 1})" class="flex-1 py-2.5 rounded-xl bg-oled border border-borderDark font-bold text-xs ${idx === 0 ? 'opacity-40' : 'text-white'}">← Anterior</button>
+          <button ${idx >= tr.steps.length - 1 ? 'disabled' : ''} onclick="openNodeTrail('${key}', ${idx + 1})" class="flex-1 py-2.5 rounded-xl bg-btc text-black font-extrabold text-xs ${idx >= tr.steps.length - 1 ? 'opacity-40' : ''}">Próximo →</button>
+        </div>
+        ${renderLinksBox(tr.url, tr.q)}`;
+      openAcadView(tr.name, html, idx === 0 ? () => openNodeTrail(key, 0) : null);
+    }
+
+    // --- MÓDULO D: HERANÇA BITCOIN + GERADOR DE CARTA ---
+    function openModuleHeranca() {
+      academyStack = [];
+      const html = `
+        <div class="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3 space-y-2">
+          <div class="font-bold text-amber-300">⚠️ Pré-requisitos</div>
+          <p class="text-[11px] text-zinc-300">Herança sem autocustódia é como fazer testamento sem patrimônio. Conclua antes:</p>
+          <div class="flex gap-2">
+            <button onclick="openModuleSeed()" class="flex-1 py-1.5 rounded-lg bg-oled border border-borderDark text-[11px] font-bold text-btc">🎲 Seed Offline</button>
+            <button onclick="openModuleCustodia()" class="flex-1 py-1.5 rounded-lg bg-oled border border-borderDark text-[11px] font-bold text-btc">🔐 Auto-Custódia</button>
+          </div>
+        </div>
+        <button onclick="openHerancaQuiz(1)" class="w-full p-3.5 rounded-2xl bg-oled border border-btc/50 text-left">
+          <div class="font-extrabold text-btc text-sm">🧭 Me guie (4 perguntas)</div>
+          <div class="text-[11px] text-zinc-400">Descubra o melhor método de sucessão para sua família</div>
+        </button>
+        <button onclick="openHerancaMethods()" class="w-full p-3.5 rounded-2xl bg-oled border border-borderDark text-left">
+          <div class="font-extrabold text-white text-sm">🏛️ Escolher método (7 opções)</div>
+          <div class="text-[11px] text-zinc-400">Sem Hardware Wallet ou Com Hardware Wallet (Liana, Multisig, Nunchuk)</div>
+        </button>
+        <button onclick="openLetterGenerator()" class="w-full p-3.5 rounded-2xl bg-emerald/10 border border-emerald/40 text-left">
+          <div class="font-extrabold text-emerald text-sm">✉️ Gerador de Carta para Herdeiros</div>
+          <div class="text-[11px] text-zinc-300">Crie, copie ou imprima a Carta de Instruções (100% local)</div>
+        </button>
+        <div class="space-y-2 pt-2">
+          <span class="text-[10px] font-bold uppercase text-btc">Princípios Fundamentais de Herança</span>
+          <div class="bg-oled border border-borderDark rounded-2xl p-3"><strong>👥 Seu herdeiro pode não saber nada:</strong> Comece do zero na carta explicando o que é Bitcoin e que não existe suporte técnico.</div>
+          <div class="bg-oled border border-borderDark rounded-2xl p-3"><strong>🚫 Não existe recuperação de senha:</strong> Se perder a seed/descritor, nenhum banco ou tribunal recupera.</div>
+          <div class="bg-oled border border-borderDark rounded-2xl p-3"><strong>🔒 Princípio da separação:</strong> Nenhuma pessoa ou local deve ter todas as peças sozinho.</div>
+          <div class="bg-oled border border-borderDark rounded-2xl p-3"><strong>🚌 Fator ônibus & Redundância:</strong> Tenha 2–3 cópias em locais separados para proteger contra perda sem multiplicar risco de roubo.</div>
+        </div>`;
+      openAcadView('Herança Bitcoin', html, openModuleHeranca);
+    }
+
+    let hQuiz = {};
+    function openHerancaQuiz(step, ans) {
+      if (step === 1) hQuiz = {};
+      if (step === 2) hQuiz.hw = ans;
+      if (step === 3) hQuiz.heirs = ans;
+      if (step === 4) hQuiz.tech = ans;
+      if (step === 5) {
+        hQuiz.auto = ans;
+        let rec = 'inh_carta';
+        if (hQuiz.hw === 'no') rec = hQuiz.tech === 'high' ? 'inh_split' : 'inh_carta';
+        else if (hQuiz.auto === 'yes') rec = hQuiz.tech === 'high' ? 'inh_decay' : 'inh_liana';
+        else if (hQuiz.heirs === 'many') rec = 'inh_pass';
+        else rec = 'inh_multi';
+        const m = INHERITANCE_METHODS.find(x => x.id === rec);
+        openAcadView('Método Recomendado', `
+          <div class="bg-emerald/10 border border-emerald/40 rounded-2xl p-4 space-y-2">
+            <span class="text-[10px] font-bold uppercase text-emerald">Ideal para seu cenário</span>
+            <h4 class="text-base font-extrabold text-white">${m.icon} ${m.name}</h4>
+            <p class="text-zinc-300">${m.desc}</p>
+            <button onclick="openHerancaDetail('${m.id}')" class="w-full py-2.5 mt-2 rounded-xl bg-btc text-black font-extrabold text-xs">Ver Passo a Passo →</button>
+          </div>`, () => openHerancaQuiz(5, ans));
+        return;
+      }
+      const qs = {
+        1: { q: '1/4 • Você já usa Hardware Wallet (Krux, Jade, Coldcard)?', opts: [['yes', 'Sim, tenho Hardware Wallet'], ['no', 'Ainda não tenho']] },
+        2: { q: '2/4 • Quantos herdeiros vão dividir o patrimônio?', opts: [['one', '1 herdeiro / cônjuge'], ['many', 'Vários filhos / herdeiros']] },
+        3: { q: '3/4 • Qual seu conforto técnico?', opts: [['low', 'Prefiro simplicidade máxima'], ['high', 'Confortável com Sparrow / Multisig / Miniscript']] },
+        4: { q: '4/4 • Quer destravamento automático por tempo (Timelock)?', opts: [['yes', 'Sim (ex: Liana Timelock)'], ['no', 'Não, prefiro método estático']] }
+      };
+      const c = qs[step];
+      openAcadView('Quiz de Herança', `<h4 class="font-extrabold text-white text-sm">${c.q}</h4><div class="space-y-2">${c.opts.map(o => `<button onclick="openHerancaQuiz(${step + 1}, '${o[0]}')" class="w-full p-3.5 rounded-2xl bg-oled border border-borderDark text-left font-bold text-white">${o[1]}</button>`).join('')}</div>`, () => openHerancaQuiz(step));
+    }
+
+    function openHerancaMethods() {
+      const groups = ['Sem Hardware Wallet', 'Com Hardware Wallet'];
+      const html = groups.map(g => `
+        <div class="space-y-2">
+          <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-btc/15 text-btc">${g}</span>
+          ${INHERITANCE_METHODS.filter(m => m.group === g).map(m => `
+            <button onclick="openHerancaDetail('${m.id}')" class="w-full p-3.5 rounded-2xl bg-oled border border-borderDark text-left space-y-1">
+              <div class="flex justify-between items-center"><span class="font-extrabold text-white text-sm">${m.icon} ${m.name}</span><span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-btc">${m.diff}</span></div>
+              <p class="text-[11px] text-zinc-400">${m.desc}</p>
+            </button>`).join('')}
+        </div>`).join('');
+      openAcadView('Métodos de Herança', html, openHerancaMethods);
+    }
+
+    function openHerancaDetail(id) {
+      const m = INHERITANCE_METHODS.find(x => x.id === id);
+      const html = `
+        <p class="text-zinc-300">${m.desc}</p>
+        <div class="space-y-2">
+          ${m.steps.map((s, i) => {
+            const ck = `${m.id}_${i}`;
+            return `<label class="flex items-start gap-2.5 bg-oled border border-borderDark rounded-2xl p-3 cursor-pointer">
+              <input type="checkbox" ${state.acadChecks[ck] ? 'checked' : ''} onchange="toggleAcadCheck('${ck}')" class="mt-0.5 w-4 h-4 accent-btc rounded shrink-0" />
+              <span class="text-xs text-zinc-200">${s}</span>
+            </label>`;
+          }).join('')}
+        </div>
+        ${renderLinksBox(m.url, m.q)}`;
+      openAcadView(`${m.icon} ${m.name}`, html, () => openHerancaDetail(id));
+    }
+
+    function openLetterGenerator() {
+      const html = `
+        <div class="bg-red-500/15 border border-red-500/40 rounded-2xl p-3 text-[11px] text-red-200">
+          🚨 <strong>REGRA DE OURO:</strong> NUNCA digite sua Seed Phrase (12 ou 24 palavras) nem sua Passphrase neste formulário! Escreva apenas dicas de onde estão guardadas.
+        </div>
+        <div class="space-y-2.5">
+          <input id="lt-heir" placeholder="Nome do(s) Herdeiro(s)" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <input id="lt-devices" placeholder="Carteiras / Dispositivos (ex: Jade + Krux + Sparrow)" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <input id="lt-seedloc" placeholder="Onde está a placa de metal da Seed? (ex: Cofre casa)" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <input id="lt-passloc" placeholder="Onde está a Passphrase / Descritor? (ex: Cofre banco)" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <input id="lt-contact" placeholder="Contato técnico de confiança (opcional)" class="w-full bg-oled border border-borderDark rounded-xl px-3 py-2 text-xs text-white outline-none" />
+          <button onclick="buildInheritanceLetter()" class="w-full py-2.5 rounded-xl bg-btc text-black font-extrabold text-xs">Gerar Carta de Instruções</button>
+        </div>
+        <div id="lt-output-wrap" class="hidden space-y-2">
+          <textarea id="lt-output" rows="10" readonly class="w-full bg-oled border border-borderDark rounded-2xl p-3 font-mono text-[11px] text-zinc-200 outline-none"></textarea>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="copyLetter()" class="py-2.5 rounded-xl bg-emerald text-black font-bold text-xs">📋 Copiar Carta</button>
+            <button onclick="printLetter()" class="py-2.5 rounded-xl bg-card border border-borderDark text-white font-bold text-xs">🖨️ Imprimir / PDF</button>
+          </div>
+        </div>`;
+      openAcadView('✉️ Gerador de Carta', html, openLetterGenerator);
+    }
+
+    function buildInheritanceLetter() {
+      const heir = document.getElementById('lt-heir').value.trim() || '[Nome do Herdeiro]';
+      const dev = document.getElementById('lt-devices').value.trim() || '[Carteiras / Hardware Wallets]';
+      const seedLoc = document.getElementById('lt-seedloc').value.trim() || '[Local da Placa de Metal]';
+      const passLoc = document.getElementById('lt-passloc').value.trim() || '[Local da Passphrase / Descritor]';
+      const contact = document.getElementById('lt-contact').value.trim() || '[Pessoa de confiança]';
+
+      const text = `CARTA DE INSTRUÇÕES — PATRIMÔNIO EM BITCOIN\n\nQuerido(a) ${heir},\n\nSe você está lendo esta carta, saiba que parte do nosso patrimônio está guardado em Bitcoin sob autocustódia. Diferente de um banco, não existe gerente, cartório ou suporte técnico capaz de recuperar esse dinheiro: tudo depende das chaves físicas que preparei para você.\n\n1. O QUE NÃO FAZER (CRÍTICO):\n- NUNCA tire foto das palavras de recuperação (Seed Phrase).\n- NUNCA digite as palavras em sites ou envie por WhatsApp/e-mail.\n- Desconfie de qualquer pessoa que ofereça "ajuda" pedindo as palavras.\n\n2. DISPOSITIVOS E SOFTWARES UTILIZADOS:\n${dev}\n\n3. ONDE ESTÃO AS PEÇAS (GUARDADAS SEPARADAMENTE):\n- Placa de Metal (Seed Phrase): ${seedLoc}\n- Passphrase / Arquivo Descritor: ${passLoc}\n\n4. CONTATO DE CONFIANÇA PARA APOIO:\n${contact}\n\nSiga com calma, sem pressa. Estude os tutoriais oficiais antes de movimentar qualquer valor.`;
+
+      document.getElementById('lt-output').value = text;
+      document.getElementById('print-letter-area').textContent = text;
+      document.getElementById('lt-output-wrap').classList.remove('hidden');
+    }
+
+    function copyLetter() {
+      const ta = document.getElementById('lt-output');
+      ta.select(); document.execCommand('copy');
+      showToast('Carta copiada para a área de transferência!');
+    }
+    function printLetter() { window.print(); }
+
+    // --- DICIONÁRIO (3 NÍVEIS) ---
+    function setDictLevel(lv) {
+      dictLevel = lv;
+      document.querySelectorAll('.dl-btn').forEach(b => {
+        b.className = b.dataset.dl === lv ? 'dl-btn py-2 rounded-full text-xs font-bold bg-btc text-black' : 'dl-btn py-2 rounded-full text-xs font-bold bg-card border border-borderDark text-zinc-300';
+      });
+      renderDictionary();
+    }
+    function setDictCat(c) { dictCategory = c; renderDictionary(); }
+    function renderDictionary() {
+      document.getElementById('dict-cats').innerHTML = DICT_CATEGORIES.map(c =>
+        `<button onclick="setDictCat('${c}')" class="shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold border ${dictCategory === c ? 'border-btc bg-btc/15 text-white' : 'border-borderDark bg-card text-zinc-400'}">${c}</button>`
+      ).join('');
+      const q = (document.getElementById('dict-search').value || '').toLowerCase();
+      const list = DICT_TERMS.filter(it => (dictCategory === 'Todos' || it.c === dictCategory) && (!q || `${it.t} ${it.i} ${it.m} ${it.a}`.toLowerCase().includes(q))).sort((a, b) => a.t.localeCompare(b.t));
+      document.getElementById('dict-list').innerHTML = list.map(it => `
+        <div class="bg-card border border-borderDark rounded-2xl p-3.5 space-y-1">
+          <div class="flex justify-between items-center gap-2">
+            <h4 class="text-sm font-extrabold text-white">${it.t}</h4>
+            <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-purpleAccent/20 text-purpleAccent shrink-0">${it.c}</span>
+          </div>
+          <p class="text-xs text-zinc-300 leading-relaxed">${it[dictLevel]}</p>
+        </div>`).join('') || '<p class="text-center text-xs text-zinc-500 py-4">Nenhum termo encontrado.</p>';
+    }
+
+    // --- OPSEC CHECKLIST ---
+    function toggleOpsec(id) { state.opsecChecks[id] = !state.opsecChecks[id]; saveState(); renderOpsec(); }
+    function renderOpsec() {
+      const done = OPSEC_ITEMS.filter(x => state.opsecChecks[x.id]).length;
+      const pct = Math.round((done / OPSEC_ITEMS.length) * 100);
+      document.getElementById('opsec-score-txt').textContent = `${pct}%`;
+      document.getElementById('opsec-level-badge').textContent = pct >= 80 ? 'Soberano 🥷' : pct >= 40 ? 'Intermediário 🛡️' : 'Iniciante';
+      document.getElementById('opsec-checklist').innerHTML = OPSEC_ITEMS.map(it => `
+        <label class="flex items-start gap-2.5 bg-card border border-borderDark rounded-2xl p-3.5 cursor-pointer">
+          <input type="checkbox" ${state.opsecChecks[it.id] ? 'checked' : ''} onchange="toggleOpsec('${it.id}')" class="mt-0.5 w-4 h-4 accent-emerald rounded shrink-0" />
+          <div>
+            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-zinc-800 text-btc uppercase">${it.lv}</span>
+            <p class="text-xs text-zinc-200 mt-1">${it.text}</p>
+          </div>
+        </label>`).join('');
+    }
+
+    // =========================================================================
+    // 10. ABA 5: COFRES, MEDIDOR DE LOTE, MEMPOOL & CALCULADORA UTXO
+    // =========================================================================
+    function renderCofres(p) {
+      let hotSats = 0, nonKyc = 0, kyc = 0;
+      const vaults = {};
+      p.list.forEach(a => {
+        const isHot = a.vault === 'BlueWallet' || a.vault === 'Corretora';
+        if (isHot) hotSats += a.sats;
+        if (a.privacy === 'Non-KYC') nonKyc += a.sats; else kyc += a.sats;
+        vaults[a.vault] = (vaults[a.vault] || 0) + a.sats;
+      });
+      const bt = state.batchTargetSats || 1_000_000;
+      const bp = Math.min(100, (hotSats / bt) * 100);
+      document.getElementById('batch-current-sats').textContent = fmtSats(hotSats);
+      document.getElementById('batch-target-sats').textContent = `Alvo: ${fmtSats(bt)}`;
+      document.getElementById('batch-bar').style.width = `${bp}%`;
+      document.getElementById('batch-bar').className = `h-full rounded-full ${bp >= 100 ? 'bg-emerald' : 'bg-btc'}`;
+      document.getElementById('batch-status-msg').innerHTML = bp >= 100
+        ? '<span class="text-emerald font-bold">✅ Lote pronto para consolidar na Cold Storage!</span>'
+        : `Faltam <strong class="text-white font-mono">${fmtSats(bt - hotSats)}</strong> em carteiras quentes.`;
+
+      const tot = nonKyc + kyc || 1;
+      const nP = Math.round((nonKyc / tot) * 100), kP = 100 - nP;
+      document.getElementById('privacy-split-bars').innerHTML = `
+        <div class="flex justify-between text-[11px] font-bold"><span class="text-emerald">🥷 Não-KYC: ${nP}%</span><span class="text-amber-400">🪪 KYC: ${kP}%</span></div>
+        <div class="w-full h-2.5 rounded-full overflow-hidden flex bg-oled border border-borderDark"><div class="bg-emerald h-full" style="width:${nP}%"></div><div class="bg-amber-500 h-full" style="width:${kP}%"></div></div>`;
+
+      document.getElementById('vaults-breakdown').innerHTML = Object.entries(vaults).map(([v, s]) =>
+        `<div class="flex justify-between text-xs bg-oled rounded-xl px-3 py-2 border border-borderDark"><span class="text-zinc-200">${v}</span><span class="font-mono font-bold text-btc sensitive">${fmtSats(s)}</span></div>`
+      ).join('') || '<p class="text-xs text-zinc-500">Nenhum saldo registrado.</p>';
+    }
+
+    function renderMempoolUI() {
+      const m = market.mempool;
+      const stdVBytes = 140;
+      const toSats = s => Math.round(s * stdVBytes);
+      const toBrl = s => fmtBRL((toSats(s) / SATS_PER_BTC) * market.brl);
+
+      const timeEl = document.getElementById('mempool-time');
+      if (timeEl) timeEl.textContent = market.mempoolTime || '--:--:--';
+
+      document.getElementById('fee-fast').textContent = `${m.fastestFee} sat/vB`;
+      document.getElementById('fee-fast-sats').textContent = `${toSats(m.fastestFee)} sats`;
+      document.getElementById('fee-fast-brl').textContent = toBrl(m.fastestFee);
+
+      document.getElementById('fee-half').textContent = `${m.halfHourFee} sat/vB`;
+      document.getElementById('fee-half-sats').textContent = `${toSats(m.halfHourFee)} sats`;
+      document.getElementById('fee-half-brl').textContent = toBrl(m.halfHourFee);
+
+      document.getElementById('fee-hour').textContent = `${m.hourFee} sat/vB`;
+      document.getElementById('fee-hour-sats').textContent = `${toSats(m.hourFee)} sats`;
+      document.getElementById('fee-hour-brl').textContent = toBrl(m.hourFee);
+
+      calcMempoolSendSim();
+    }
+
+    function setMempoolSimSats(val) {
+      const inp = document.getElementById('ms-sats');
+      if (inp) {
+        inp.value = val;
+        calcMempoolSendSim();
+      }
+    }
+
+    function calcMempoolSendSim() {
+      const satsEl = document.getElementById('ms-sats');
+      if (!satsEl) return;
+
+      const sendSats = Math.max(1, parseFloat(satsEl.value) || 1000000);
+      const utxos = Math.max(1, parseInt(document.getElementById('ms-utxos').value, 10) || 1);
+      const type = document.getElementById('ms-type').value || 'segwit';
+      const sweep = !!document.getElementById('ms-sweep').checked;
+      const outputs = sweep ? 1 : 2;
+
+      // Fórmula exata de vBytes: overhead + (utxos * input_vB) + (outputs * output_vB)
+      const spec = {
+        segwit:  { ov: 10.5, inp: 68,   out: 31 },
+        taproot: { ov: 10.5, inp: 57.5, out: 43 },
+        legacy:  { ov: 10,   inp: 148,  out: 34 }
+      }[type];
+
+      const vBytes = Math.ceil(spec.ov + (utxos * spec.inp) + (outputs * spec.out));
+      document.getElementById('ms-vbytes-badge').textContent = `${vBytes} vB (${outputs} ${outputs === 1 ? 'saída' : 'saídas'})`;
+      document.getElementById('ms-sats-brl').textContent = `≈ ${fmtBRL((sendSats / SATS_PER_BTC) * market.brl)}`;
+
+      const m = market.mempool;
+      const tiers = [
+        { label: '⚡ Rápida',    rate: m.fastestFee,  color: 'text-white' },
+        { label: '⚖️ Média',     rate: m.halfHourFee, color: 'text-btc' },
+        { label: '🐢 Econômica', rate: m.hourFee,     color: 'text-emerald' }
+      ];
+
+      document.getElementById('ms-breakdown').innerHTML = tiers.map(t => {
+        const feeSats = Math.round(vBytes * t.rate);
+        const feeBrl = (feeSats / SATS_PER_BTC) * market.brl;
+        const pct = (feeSats / sendSats) * 100;
+        const pctColor = pct > 2 ? 'text-red-400' : pct > 0.5 ? 'text-amber-300' : 'text-emerald';
+        return `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold ${t.color}">${t.label} <span class="font-mono text-[10px] text-zinc-500">(${t.rate})</span></span>
+            <div class="text-right font-mono">
+              <span class="font-bold text-white">${fmtSats(feeSats)}</span>
+              <span class="text-zinc-400"> (${fmtBRL(feeBrl)})</span>
+              <span class="font-bold ${pctColor} ml-1">${pct.toFixed(2)}%</span>
+            </div>
+          </div>`;
+      }).join('');
+
+      // Semáforo de Momento baseado na taxa Média (halfHourFee) e % sobre o valor enviado
+      const midRate = m.halfHourFee;
+      const midFeeSats = Math.round(vBytes * midRate);
+      const midPct = (midFeeSats / sendSats) * 100;
+
+      const tlEl = document.getElementById('ms-traffic-light');
+      if (midRate > 25 || midPct > 2.0) {
+        tlEl.className = 'rounded-2xl p-3.5 border border-red-500/50 bg-red-500/10 space-y-1 transition-all';
+        tlEl.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-red-400">🔴 NÃO VALE A PENA</span>
+            <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-lg bg-red-500/20 text-red-300">${midPct.toFixed(2)}% do envio</span>
+          </div>
+          <p class="text-[11px] text-red-200/90 leading-snug">Taxa cara para este valor. Espere a mempool esfriar ou acumule um lote maior.</p>`;
+      } else if ((midRate >= 6 && midRate <= 25) || (midPct > 0.5 && midPct <= 2.0)) {
+        tlEl.className = 'rounded-2xl p-3.5 border border-amber-500/50 bg-amber-500/10 space-y-1 transition-all';
+        tlEl.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-amber-300">🟡 MODERADO</span>
+            <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-200">${midPct.toFixed(2)}% do envio</span>
+          </div>
+          <p class="text-[11px] text-amber-100/90 leading-snug">Taxa intermediária. Envie agora apenas se tiver urgência.</p>`;
+      } else {
+        tlEl.className = 'rounded-2xl p-3.5 border border-emerald/50 bg-emerald/10 space-y-1 transition-all';
+        tlEl.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-emerald">🟢 EXCELENTE AGORA</span>
+            <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald/20 text-emerald">${midPct.toFixed(2)}% do envio</span>
+          </div>
+          <p class="text-[11px] text-emerald-100/90 leading-snug">Rede barata! Ótimo momento para sacar para Cold Wallet ou consolidar UTXOs.</p>`;
+      }
+    }
+    function exportJSON() { downloadFile(JSON.stringify(state, null, 2), `clima-backup-${new Date().toISOString().slice(0,10)}.json`, 'application/json'); showToast('JSON exportado!'); }
+    function importJSON(e) {
+      const f = e.target.files[0]; if (!f) return;
+      f.text().then(t => {
+        try { const d = JSON.parse(t); if (!Array.isArray(d.aportes)) throw 0; state = { ...state, ...d }; saveState(); renderAll(); showToast('JSON importado!'); }
+        catch (err) { showToast('JSON inválido', 'err'); }
+      });
+    }
+    function exportCSV() {
+      const hdr = 'Data;Valor_BRL;Preco_BTC;Taxa_Pct;BTC;Sats;Rota;Cofre;Privacidade';
+      const rows = getActiveAportes().map(a => `${a.date};${a.brl};${a.price};${a.fee||0};${a.btc.toFixed(8)};${a.sats};${a.route};${a.vault};${a.privacy}`);
+      downloadFile([hdr, ...rows].join('\n'), `aportes-${new Date().toISOString().slice(0,10)}.csv`, 'text/csv;charset=utf-8');
+      showToast('CSV exportado!');
+    }
+    function importCSV(e) {
+      const f = e.target.files[0]; if (!f) return;
+      f.text().then(t => {
+        const lines = t.split(/\r?\n/).filter(Boolean).slice(1); let n = 0;
+        lines.forEach(l => {
+          const c = l.split(l.includes(';') ? ';' : ',');
+          if (c.length >= 3) {
+            const date = c[0].trim(), brl = parseFloat(c[1].replace(',', '.')), price = parseFloat(c[2].replace(',', '.'));
+            if (date && brl > 0 && price > 0) {
+              const btc = brl / price;
+              state.aportes.push({ id: 'csv_' + Date.now() + Math.random(), date, brl, price, fee: 0, route: c[6] || 'CSV', vault: c[7] || 'Krux', privacy: c[8] || 'Non-KYC', btc, sats: Math.round(btc * SATS_PER_BTC) });
+              n++;
+            }
+          }
+        });
+        saveState(); renderAll(); showToast(`${n} aportes importados!`);
+      });
+    }
+    function downloadICS() {
+      const dt = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10).replace(/-/g, '');
+      const ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART:${dt}T100000\r\nDTEND:${dt}T103000\r\nRRULE:FREQ=MONTHLY\r\nSUMMARY:⚡ Aporte Mensal DCA\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+      downloadFile(ics, 'lembrete-dca.ics', 'text/calendar'); showToast('Lembrete .ics baixado!');
+    }
+    function confirmClearAll() { localStorage.removeItem(STORAGE_KEY); location.reload(); }
+    function downloadFile(content, filename, mime) {
+      const url = URL.createObjectURL(new Blob([content], { type: mime }));
+      const a = document.createElement('a'); a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
