@@ -2482,7 +2482,8 @@ COMO RECUPERAR COM SEGURANÇA:
       if (!file) return;
       const reader = new FileReader();
       reader.onload = function(e) {
-        const lines = String(e.target.result || '').split(/?
+        const lines = String(e.target.result || '').split(/
+?
 /).filter(Boolean);
         let imported = 0;
         lines.forEach(line => {
